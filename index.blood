@@ -1,0 +1,492 @@
+namespace bloodlight.index
+
+@derive(Copy, Eq)
+pub enum ItemKind {
+    App,
+    File,
+    Action,
+    Calc,
+    Web,
+    Copy,
+}
+
+pub struct Entry {
+    pub kind: ItemKind
+    pub title: str
+    pub title_lower: str
+    pub subtitle: str
+    pub target: str
+    pub score: u64
+    pub icon_id: ui.ImageId = ui.ImageId.none()
+}
+
+@derive(Copy)
+pub struct IndexStats {
+    pub apps: u64 = 0
+    pub files: u64 = 0
+    pub actions: u64 = 0
+    pub elapsed_ms: f64 = 0.0
+}
+
+fn strip_ext(name: str) -> str {
+    let lowers = std.text.ascii_lower_str(name)
+    if lowers.ends_with(".lnk") || lowers.ends_with(".url") || lowers.ends_with(".exe") {
+        if name.len() > 4 {
+            return name[0..name.len() - 4].clone()
+        }
+    }
+    name.clone()
+}
+
+fn scan_dir_entries(
+    dir: str,
+    kind: ItemKind,
+    depth: u64,
+    max_items: u64,
+    mut out: Vec<Entry>,
+) needs { std.sys.Fs } {
+    if depth == 0 || out.len() >= max_items {
+        return
+    }
+    let items = std.sys.Fs.list(dir) catch {
+        std.sys.IoError { .. } => return
+    }
+    for de in items {
+        if out.len() >= max_items {
+            return
+        }
+        let name = de.name
+        if name.is_empty() || name.starts_with(".") {
+            continue
+        }
+        let lower = std.text.ascii_lower_str(name)
+        let full = std.path.join(dir, name)
+        if de.kind == .Dir {
+            if lower == "node_modules" || lower == ".git" || lower == "__pycache__" || lower == "target" {
+                continue
+            }
+            if kind == .File {
+                out.push(Entry {
+                    kind: .File,
+                    title: name.clone(),
+                    title_lower: lower,
+                    subtitle: dir.clone(),
+                    target: full.clone(),
+                    score: 0,
+                })
+            }
+            scan_dir_entries(full, kind, depth - 1, max_items, mut out)
+        } else {
+            if kind == .App {
+                if !lower.ends_with(".lnk") && !lower.ends_with(".url") && !lower.ends_with(".exe") {
+                    continue
+                }
+                if lower.contains("uninstall") || lower.contains("readme") || lower.contains("help") {
+                    continue
+                }
+                let clean = strip_ext(name)
+                out.push(Entry {
+                    kind: .App,
+                    title_lower: std.text.ascii_lower_str(clean),
+                    title: move clean,
+                    subtitle: "Application",
+                    target: move full,
+                    score: 0,
+                })
+            } else {
+                out.push(Entry {
+                    kind: .File,
+                    title: name.clone(),
+                    title_lower: lower,
+                    subtitle: dir.clone(),
+                    target: move full,
+                    score: 0,
+                })
+            }
+        }
+    }
+}
+
+fn builtin_actions(user_profile: str) -> Vec<Entry> {
+    let acts = Vec.new<Entry>()
+    acts.push(Entry { kind: .Action, title: "Bloodlight Settings", title_lower: "bloodlight settings bloodset prefs", subtitle: "Configure Startup, Autofocus & Privacy", target: "@bloodset", score: 0 })
+    acts.push(Entry { kind: .Action, title: "Command Prompt (cmd)", title_lower: "command prompt cmd", subtitle: "Launch Windows Command Prompt", target: "cmd", score: 0 })
+    acts.push(Entry { kind: .Action, title: "PowerShell Terminal", title_lower: "powershell terminal", subtitle: "Launch Windows PowerShell", target: "powershell", score: 0 })
+    acts.push(Entry { kind: .Action, title: "Windows Settings", title_lower: "windows settings", subtitle: "Open System Settings", target: "ms-settings:", score: 0 })
+    acts.push(Entry { kind: .Action, title: "Task Manager", title_lower: "task manager", subtitle: "Inspect running processes & RAM", target: "taskmgr", score: 0 })
+    acts.push(Entry { kind: .Action, title: "File Explorer", title_lower: "file explorer", subtitle: "Open Windows Explorer", target: "explorer", score: 0 })
+    acts.push(Entry { kind: .Action, title: "Calculator", title_lower: "calculator calc", subtitle: "Open Windows Calculator", target: "calc", score: 0 })
+    acts.push(Entry { kind: .Action, title: "Paint", title_lower: "paint mspaint", subtitle: "Open Microsoft Paint", target: "mspaint", score: 0 })
+    acts.push(Entry { kind: .Action, title: "Notepad", title_lower: "notepad", subtitle: "Open quick text editor", target: "notepad", score: 0 })
+    acts.push(Entry { kind: .Action, title: "Copy Local IPv4", title_lower: "copy local ipv4 ip", subtitle: "Dev Tool · Copy your machine's IPv4 address", target: "@ip", score: 0 })
+    acts.push(Entry { kind: .Action, title: "Clear History & Clipboard", title_lower: "clear history clipboard", subtitle: "Privacy · Wipe local search & clipboard history", target: "@clearhist", score: 0 })
+    acts.push(Entry { kind: .Action, title: "Lock Screen", title_lower: "lock screen lock", subtitle: "Power · Lock Windows workstation", target: "@lock", score: 0 })
+    acts.push(Entry { kind: .Action, title: "Empty Recycle Bin", title_lower: "empty recycle bin", subtitle: "Power · Clear deleted files safely", target: "@trash", score: 0 })
+    acts.push(Entry { kind: .Action, title: "Downloads Folder", title_lower: "downloads folder", subtitle: "Open your Downloads directory", target: std.path.join(user_profile, "Downloads"), score: 0 })
+    acts.push(Entry { kind: .Action, title: "Desktop Folder", title_lower: "desktop folder", subtitle: "Open your Desktop directory", target: std.path.join(user_profile, "Desktop"), score: 0 })
+    acts.push(Entry { kind: .Action, title: "Documents Folder", title_lower: "documents folder", subtitle: "Open your Documents directory", target: std.path.join(user_profile, "Documents"), score: 0 })
+    acts.push(Entry { kind: .Action, title: "YouTube", title_lower: "youtube", subtitle: "Open youtube.com (tip: yt <query>)", target: "https://www.youtube.com/", score: 0 })
+    acts.push(Entry { kind: .Action, title: "GitHub", title_lower: "github", subtitle: "Open github.com (tip: gh <query>)", target: "https://github.com/", score: 0 })
+    acts.push(Entry { kind: .Action, title: "Blood Lang", title_lower: "blood lang", subtitle: "Open blood-lang.org", target: "https://blood-lang.org/", score: 0 })
+    acts
+}
+
+pub fn build_index() -> (Vec<Entry>, IndexStats) needs { std.sys.Fs, std.sys.Env } {
+    let t0 = std.perf.now_ns()
+    let entries = Vec.new<Entry>()
+
+    let appdata = std.sys.Env.var("APPDATA") ?? ""
+    let userprof = std.sys.Env.var("USERPROFILE") ?? ""
+
+    let acts = builtin_actions(userprof)
+    bloodlight.settings_catalog.append_windows_settings(mut acts)
+    let act_count = acts.len()
+    for a in move acts {
+        entries.push(move a)
+    }
+
+    let apps_before = entries.len()
+    if !appdata.is_empty() {
+        scan_dir_entries(std.path.join(appdata, "Microsoft\\Windows\\Start Menu\\Programs"), .App, 4, 400, mut entries)
+    }
+    scan_dir_entries("C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs", .App, 4, 650, mut entries)
+    let app_count = entries.len() - apps_before
+
+    let files_before = entries.len()
+    if !userprof.is_empty() {
+        scan_dir_entries(std.path.join(userprof, "Desktop"), .File, 2, 950, mut entries)
+        scan_dir_entries(std.path.join(userprof, "Downloads"), .File, 2, 1250, mut entries)
+        scan_dir_entries(std.path.join(userprof, "Documents"), .File, 2, 1500, mut entries)
+    }
+    let file_count = entries.len() - files_before
+
+    let t1 = std.perf.now_ns()
+    let ms = if t1 > t0 { (t1 - t0).to_f64() / 1000000.0 } else { 0.1 }
+    (move entries, IndexStats {
+        apps: app_count,
+        files: file_count,
+        actions: act_count,
+        elapsed_ms: ms,
+    })
+}
+
+fn fuzzy_subseq_score(text: str, needle: str) -> u64 {
+    let tb: [u8] = text
+    let nb: [u8] = needle
+    let ti: u64 = 0
+    let ni: u64 = 0
+    let hits: u64 = 0
+    while ti < tb.len() && ni < nb.len() {
+        if tb[ti] == nb[ni] {
+            hits += 1
+            ni += 1
+        }
+        ti += 1
+    }
+    if ni == nb.len() && hits > 0 { 40 + hits * 2 } else { 0 }
+}
+
+/// True when `a` and `b` are within edit distance 1 (handles typos like "notpad" -> "notepad").
+fn within_edit_1(a: str, b: str) -> bool {
+    let ab: [u8] = a
+    let bb: [u8] = b
+    let al = ab.len()
+    let bl = bb.len()
+    if al < 4 || bl < 4 {
+        return false
+    }
+    let diff = if al > bl { al - bl } else { bl - al }
+    if diff > 1 {
+        return false
+    }
+    let i: u64 = 0
+    let j: u64 = 0
+    let edits: u64 = 0
+    while i < al && j < bl {
+        if ab[i] == bb[j] {
+            i += 1
+            j += 1
+        } else {
+            edits += 1
+            if edits > 1 {
+                return false
+            }
+            if al > bl {
+                i += 1
+            } else if bl > al {
+                j += 1
+            } else {
+                i += 1
+                j += 1
+            }
+        }
+    }
+    if i < al || j < bl {
+        edits += 1
+    }
+    edits <= 1
+}
+
+fn score_entry(e: Entry, q_lower: str) -> u64 {
+    if q_lower.is_empty() {
+        return match e.kind {
+            .Action => 200
+            .App => 150
+            .File => 80
+            _ => 50
+        }
+    }
+    if e.title_lower == q_lower {
+        return 1000
+    }
+    if e.kind == .Action && (e.target == q_lower || e.title_lower.contains(" ${q_lower} ") || e.title_lower.ends_with(" ${q_lower}")) {
+        return 950
+    }
+    if e.title_lower.starts_with(q_lower) {
+        return 800 - (if e.title_lower.len() < 80 { e.title_lower.len() } else { 80 })
+    }
+    if e.title_lower.contains(q_lower) {
+        return 500
+    }
+    let fz = fuzzy_subseq_score(e.title_lower, q_lower)
+    if fz > 0 {
+        return fz
+    }
+    if within_edit_1(e.title_lower, q_lower) {
+        return 120
+    }
+    0
+}
+
+fn matches_filter(k: ItemKind, filter: u64) -> bool {
+    match filter {
+        1 => k == .App
+        2 => k == .File
+        3 => k == .Action
+        _ => true
+    }
+}
+
+fn ascii_upper_str(s: str) -> str {
+    let b: [u8] = s
+    let out = std.bytes.Bytes.with_capacity(b.len())
+    for c in b {
+        out.push_byte(if c >= 'a' && c <= 'z' { c - 32 } else { c })
+    }
+    out.to_str() catch { Malformed { .. } => s.clone() }
+}
+
+fn web_prefix_match(q: str, q_lower: str) -> Option<Entry> {
+    if q_lower.starts_with("yt ") && q.len() > 3 {
+        let term = q[3..q.len()].trim()
+        return .Some(Entry {
+            kind: .Web,
+            title: "YouTube: ${term}",
+            title_lower: q_lower.clone(),
+            subtitle: "Quick Search · youtube.com",
+            target: "https://www.youtube.com/results?search_query=${term.replace(" ", "+")}",
+            score: 1800,
+        })
+    }
+    if q_lower.starts_with("gh ") && q.len() > 3 {
+        let term = q[3..q.len()].trim()
+        return .Some(Entry {
+            kind: .Web,
+            title: "GitHub: ${term}",
+            title_lower: q_lower.clone(),
+            subtitle: "Quick Search · github.com",
+            target: "https://github.com/search?q=${term.replace(" ", "+")}",
+            score: 1800,
+        })
+    }
+    if q_lower.starts_with("w ") && q.len() > 2 {
+        let term = q[2..q.len()].trim()
+        return .Some(Entry {
+            kind: .Web,
+            title: "Wikipedia: ${term}",
+            title_lower: q_lower.clone(),
+            subtitle: "Quick Search · wikipedia.org",
+            target: "https://en.wikipedia.org/wiki/Special:Search?search=${term.replace(" ", "+")}",
+            score: 1800,
+        })
+    }
+    if q_lower.starts_with("r ") && q.len() > 2 {
+        let term = q[2..q.len()].trim()
+        return .Some(Entry {
+            kind: .Web,
+            title: "Reddit: ${term}",
+            title_lower: q_lower.clone(),
+            subtitle: "Quick Search · reddit.com",
+            target: "https://www.reddit.com/search/?q=${term.replace(" ", "+")}",
+            score: 1800,
+        })
+    }
+    if q_lower.starts_with("so ") && q.len() > 3 {
+        let term = q[3..q.len()].trim()
+        return .Some(Entry {
+            kind: .Web,
+            title: "Stack Overflow: ${term}",
+            title_lower: q_lower.clone(),
+            subtitle: "Quick Search · stackoverflow.com",
+            target: "https://stackoverflow.com/search?q=${term.replace(" ", "+")}",
+            score: 1800,
+        })
+    }
+    if q_lower.starts_with("g ") && q.len() > 2 {
+        let term = q[2..q.len()].trim()
+        return .Some(Entry {
+            kind: .Web,
+            title: "Google: ${term}",
+            title_lower: q_lower.clone(),
+            subtitle: "Quick Search · google.com",
+            target: "https://www.google.com/search?q=${term.replace(" ", "+")}",
+            score: 1800,
+        })
+    }
+    .None
+}
+
+/// Computes top-ranked Spotlight results: smart math/units/currency/bases,
+/// quick web prefixes (`yt `, `gh `, `w `, `r `, `so `, `g `), text case & UUID/port tools,
+/// plus fuzzy-ranked Windows apps, files, and system actions.
+pub fn search(index: [Entry], raw_query: str, filter: u64, limit: u64) -> Vec<Entry> {
+    let q = raw_query.trim()
+    let q_lower = std.text.ascii_lower_str(q)
+    let results = Vec.new<Entry>()
+
+    // 1. Smart calculator / unit / currency / base / percentage conversion
+    if bloodlight.calc.eval_smart(q) is .Some(sr) {
+        results.push(Entry {
+            kind: .Calc,
+            title: sr.display,
+            title_lower: sr.copy_value.clone(),
+            subtitle: sr.label,
+            target: sr.copy_value,
+            score: 2000,
+        })
+    }
+
+    // 2. Quick web search prefix (`yt `, `gh `, `w `, `r `, `so `, `g `)
+    if web_prefix_match(q, q_lower) is .Some(we) {
+        results.push(move we)
+    }
+
+    // 3. Inline text case converters (`upper <t>`, `lower <t>`)
+    if q_lower.starts_with("upper ") && q.len() > 6 {
+        let u = ascii_upper_str(q[6..q.len()].trim())
+        results.push(Entry { kind: .Copy, title: u.clone(), title_lower: q_lower.clone(), subtitle: "Text Case · UPPERCASE (Enter to copy)", target: u, score: 1900 })
+    }
+    if q_lower.starts_with("lower ") && q.len() > 6 {
+        let l = std.text.ascii_lower_str(q[6..q.len()].trim())
+        results.push(Entry { kind: .Copy, title: l.clone(), title_lower: q_lower.clone(), subtitle: "Text Case · lowercase (Enter to copy)", target: l, score: 1900 })
+    }
+
+    // 4. Dev tool: kill TCP port (`kill port 3000` or `port 3000`)
+    if (q_lower.starts_with("kill port ") || q_lower.starts_with("port ")) {
+        let pstr = if q_lower.starts_with("kill port ") { q_lower[10..q_lower.len()].trim() } else { q_lower[5..q_lower.len()].trim() }
+        if !pstr.is_empty() {
+            results.push(Entry {
+                kind: .Action,
+                title: "Kill process on port ${pstr}",
+                title_lower: q_lower.clone(),
+                subtitle: "Dev Tool · Force-stop TCP listener on :${pstr}",
+                target: "@killport:${pstr}",
+                score: 1950,
+            })
+        }
+    }
+
+    // 5. Dev tool: UUID generator
+    if q_lower == "uuid" || q_lower == "guid" {
+        results.push(Entry {
+            kind: .Copy,
+            title: "Generate & copy UUID v4",
+            title_lower: "uuid",
+            subtitle: "Dev Tool · Copies fresh UUID straight to clipboard",
+            target: "@uuid",
+            score: 1950,
+        })
+    }
+
+    // 5b. Whole-drive file content search (`in <keyword>`) via Windows Search Index
+    if q_lower.starts_with("in ") && q.len() > 3 {
+        let term = q[3..q.len()].trim()
+        results.push(Entry {
+            kind: .Action,
+            title: "Search file contents: \"${term}\"",
+            title_lower: q_lower.clone(),
+            subtitle: "Windows Search Index · Whole-drive content query",
+            target: "@winsearch:${term}",
+            score: 1960,
+        })
+    }
+
+    // 5c. Email search (`mail <keyword>`)
+    if q_lower.starts_with("mail ") && q.len() > 5 {
+        let term = q[5..q.len()].trim()
+        results.push(Entry {
+            kind: .Web,
+            title: "Search Mail: \"${term}\"",
+            title_lower: q_lower.clone(),
+            subtitle: "Email · Search Gmail / Outlook in browser",
+            target: "https://mail.google.com/mail/u/0/#search/${term.replace(" ", "+")}",
+            score: 1940,
+        })
+    }
+
+    // 6. Score & filter indexed apps / files / actions
+    let candidates = Vec.new<Entry>()
+    for e in index {
+        if !matches_filter(e.kind, filter) {
+            continue
+        }
+        let sc = score_entry(e, q_lower)
+        if sc > 0 {
+            let bonus: u64 = match e.kind {
+                .App => 30
+                .Action => 20
+                _ => 0
+            }
+            candidates.push(Entry {
+                kind: e.kind,
+                title: e.title.clone(),
+                title_lower: e.title_lower.clone(),
+                subtitle: e.subtitle.clone(),
+                target: e.target.clone(),
+                score: sc + bonus,
+                icon_id: e.icon_id,
+            })
+        }
+    }
+
+    let remain = if results.len() < limit { limit - results.len() } else { 0 }
+    let take = if candidates.len() < remain { candidates.len() } else { remain }
+    for i in 0..take {
+        let best = i
+        for j in i + 1..candidates.len() {
+            if candidates[j].score > candidates[best].score {
+                best = j
+            }
+        }
+        if best != i {
+            let tmp = candidates[i].clone()
+            candidates[i] = candidates[best].clone()
+            candidates[best] = move tmp
+        }
+        results.push(candidates[i].clone())
+    }
+
+    if !q.is_empty() && results.len() < limit {
+        let url_q = q.replace(" ", "+")
+        results.push(Entry {
+            kind: .Web,
+            title: "Search Google for \"${q}\"",
+            title_lower: q_lower,
+            subtitle: "Open in default browser",
+            target: "https://www.google.com/search?q=${url_q}",
+            score: 1,
+        })
+    }
+
+    results
+}

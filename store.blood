@@ -1,0 +1,149 @@
+namespace bloodlight.store
+
+pub struct FrecencyItem {
+    pub target: str
+    pub count: u64
+}
+
+pub struct UserStore {
+    pub frecency: Vec<FrecencyItem>
+    pub history: Vec<str>
+    pub clipboard: Vec<str>
+}
+
+pub fn store_dir() -> str needs { std.sys.Env } {
+    let base = std.sys.Env.var("LOCALAPPDATA") ?? ""
+    if base.is_empty() {
+        return ""
+    }
+    std.path.join(base, "Bloodlight")
+}
+
+pub fn parse_frecency_tsv(raw: str) -> Vec<FrecencyItem> {
+    let out = Vec.new<FrecencyItem>()
+    for line in raw.lines() {
+        let trimmed = line.trim()
+        if trimmed.is_empty() {
+            continue
+        }
+        let tab = try { trimmed.find("\t")? } catch { NotFound { .. } => continue }
+        let cnt_s = trimmed[0..tab].trim()
+        let tgt = trimmed[tab + 1..trimmed.len()].trim()
+        if tgt.is_empty() {
+            continue
+        }
+        let cnt = std.num.parse_u64(cnt_s) catch {
+            Malformed { .. } => continue
+            std.Overflow { .. } => continue
+        }
+        out.push(FrecencyItem { target: tgt.clone(), count: cnt })
+    }
+    out
+}
+
+pub fn serialize_frecency_tsv(items: [FrecencyItem]) -> str {
+    let out = std.bytes.Bytes.with_capacity(items.len() * 48)
+    for it in items {
+        out.push_str("${it.count}\t${it.target}\n")
+    }
+    out.to_str() catch { Malformed { .. } => "" }
+}
+
+pub fn parse_lines_capped(raw: str, max_items: u64) -> Vec<str> {
+    let out = Vec.new<str>()
+    for line in raw.lines() {
+        let t = line.trim()
+        if t.is_empty() {
+            continue
+        }
+        out.push(t.clone())
+        if out.len() >= max_items {
+            break
+        }
+    }
+    out
+}
+
+pub fn serialize_lines(items: [str]) -> str {
+    let out = std.bytes.Bytes.with_capacity(items.len() * 32)
+    for s in items {
+        out.push_str("${s}\n")
+    }
+    out.to_str() catch { Malformed { .. } => "" }
+}
+
+pub fn frecency_of(store: UserStore, target: str) -> u64 {
+    for it in store.frecency {
+        if it.target == target {
+            return it.count
+        }
+    }
+    0
+}
+
+pub fn record_launch(mut store: UserStore, target: str) {
+    for i in 0..store.frecency.len() {
+        if store.frecency[i].target == target {
+            store.frecency[i].count += 1
+            return
+        }
+    }
+    store.frecency.push(FrecencyItem { target: target.clone(), count: 1 })
+}
+
+pub fn push_unique_front(mut list: Vec<str>, value: str, max_items: u64) {
+    let v = value.trim()
+    if v.is_empty() {
+        return
+    }
+    let fresh = Vec.new<str>()
+    fresh.push(v.clone())
+    for item in list {
+        if fresh.len() >= max_items {
+            break
+        }
+        if item != v {
+            fresh.push(item.clone())
+        }
+    }
+    list = move fresh
+}
+
+pub fn load_store() -> UserStore needs { std.sys.Fs, std.sys.Env } {
+    let dir = store_dir()
+    if dir.is_empty() {
+        return UserStore {
+            frecency: Vec.new<FrecencyItem>(),
+            history: Vec.new<str>(),
+            clipboard: Vec.new<str>(),
+        }
+    }
+    let f_raw = std.sys.Fs.read_text(std.path.join(dir, "frecency.tsv")) catch {
+        std.sys.IoError { .. } => ""
+        Malformed { .. } => ""
+    }
+    let h_raw = std.sys.Fs.read_text(std.path.join(dir, "history.txt")) catch {
+        std.sys.IoError { .. } => ""
+        Malformed { .. } => ""
+    }
+    let c_raw = std.sys.Fs.read_text(std.path.join(dir, "clipboard.txt")) catch {
+        std.sys.IoError { .. } => ""
+        Malformed { .. } => ""
+    }
+    UserStore {
+        frecency: parse_frecency_tsv(f_raw),
+        history: parse_lines_capped(h_raw, 30),
+        clipboard: parse_lines_capped(c_raw, 25),
+    }
+}
+
+pub fn save_store(store: UserStore) needs { std.sys.Fs, std.sys.Env } {
+    let dir = store_dir()
+    if dir.is_empty() {
+        return
+    }
+    let _ = try { std.sys.Fs.make_dir_all(dir)? } catch { std.sys.IoError { .. } => () }
+    let _ = try { std.sys.write_text(std.path.join(dir, "frecency.tsv"), serialize_frecency_tsv(store.frecency))? } catch { std.sys.IoError { .. } => () }
+    let _ = try { std.sys.write_text(std.path.join(dir, "history.txt"), serialize_lines(store.history))? } catch { std.sys.IoError { .. } => () }
+    let _ = try { std.sys.write_text(std.path.join(dir, "clipboard.txt"), serialize_lines(store.clipboard))? } catch { std.sys.IoError { .. } => () }
+}

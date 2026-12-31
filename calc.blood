@@ -1,0 +1,384 @@
+namespace bloodlight.calc
+
+struct Parser {
+    data: str
+    pos: u64
+    has_op: bool
+    ok: bool
+}
+
+fn skip_ws(mut p: Parser) {
+    let b: [u8] = p.data
+    while p.pos < b.len() && (b[p.pos] == ' ' || b[p.pos] == '\t') {
+        p.pos += 1
+    }
+}
+
+fn parse_number(mut p: Parser) -> f64 {
+    skip_ws(mut p)
+    let b: [u8] = p.data
+    let n = b.len()
+    let start = p.pos
+    let val: f64 = 0.0
+    let digits: u64 = 0
+
+    while p.pos < n && b[p.pos] >= '0' && b[p.pos] <= '9' {
+        val = val * 10.0 + (b[p.pos] - '0').to_f64()
+        p.pos += 1
+        digits += 1
+    }
+    if p.pos < n && b[p.pos] == '.' {
+        p.pos += 1
+        let frac: f64 = 0.1
+        while p.pos < n && b[p.pos] >= '0' && b[p.pos] <= '9' {
+            val = val + (b[p.pos] - '0').to_f64() * frac
+            frac = frac * 0.1
+            p.pos += 1
+            digits += 1
+        }
+    }
+    if digits == 0 || p.pos == start {
+        p.ok = false
+        return 0.0
+    }
+    val
+}
+
+fn parse_factor(mut p: Parser) -> f64 {
+    skip_ws(mut p)
+    let b: [u8] = p.data
+    if p.pos >= b.len() {
+        p.ok = false
+        return 0.0
+    }
+    let c = b[p.pos]
+    if c == '-' {
+        p.pos += 1
+        p.has_op = true
+        return 0.0 - parse_factor(mut p)
+    }
+    if c == '+' {
+        p.pos += 1
+        return parse_factor(mut p)
+    }
+    if c == '(' {
+        p.pos += 1
+        let v = parse_expr(mut p)
+        skip_ws(mut p)
+        if p.pos < b.len() && b[p.pos] == ')' {
+            p.pos += 1
+            p.has_op = true
+            return v
+        }
+        p.ok = false
+        return 0.0
+    }
+    parse_number(mut p)
+}
+
+fn parse_term(mut p: Parser) -> f64 {
+    let acc = parse_factor(mut p)
+    let b: [u8] = p.data
+    while p.ok {
+        skip_ws(mut p)
+        if p.pos >= b.len() {
+            break
+        }
+        let op = b[p.pos]
+        if op == '*' {
+            p.pos += 1
+            p.has_op = true
+            acc = acc * parse_factor(mut p)
+        } else if op == '/' {
+            p.pos += 1
+            p.has_op = true
+            let rhs = parse_factor(mut p)
+            if rhs == 0.0 {
+                p.ok = false
+                return 0.0
+            }
+            acc = acc / rhs
+        } else if op == '%' {
+            p.pos += 1
+            p.has_op = true
+            let rhs = parse_factor(mut p)
+            if rhs == 0.0 {
+                p.ok = false
+                return 0.0
+            }
+            let q = (acc / rhs).to_i64().to_f64()
+            acc = acc - q * rhs
+        } else {
+            break
+        }
+    }
+    acc
+}
+
+fn parse_expr(mut p: Parser) -> f64 {
+    let acc = parse_term(mut p)
+    let b: [u8] = p.data
+    while p.ok {
+        skip_ws(mut p)
+        if p.pos >= b.len() {
+            break
+        }
+        let op = b[p.pos]
+        if op == '+' {
+            p.pos += 1
+            p.has_op = true
+            acc = acc + parse_term(mut p)
+        } else if op == '-' {
+            p.pos += 1
+            p.has_op = true
+            acc = acc - parse_term(mut p)
+        } else {
+            break
+        }
+    }
+    acc
+}
+
+pub fn format_result(val: f64) -> str {
+    let neg = val < 0.0
+    let abs_v = if neg { 0.0 - val } else { val }
+    let scaled = (abs_v * 10000.0 + 0.5).to_u64()
+    let whole = scaled / 10000
+    let frac = scaled % 10000
+    let prefix = if neg && scaled > 0 { "-" } else { "" }
+    if frac == 0 {
+        return "${prefix}${whole}"
+    }
+    let f = frac
+    let digits: u64 = 4
+    while digits > 0 && f % 10 == 0 {
+        f = f / 10
+        digits -= 1
+    }
+    let f_str = if digits == 4 {
+        if f < 10 { "000${f}" } else if f < 100 { "00${f}" } else if f < 1000 { "0${f}" } else { "${f}" }
+    } else if digits == 3 {
+        if f < 10 { "00${f}" } else if f < 100 { "0${f}" } else { "${f}" }
+    } else if digits == 2 {
+        if f < 10 { "0${f}" } else { "${f}" }
+    } else {
+        "${f}"
+    }
+    "${prefix}${whole}.${f_str}"
+}
+
+pub struct SmartResult {
+    pub display: str
+    pub copy_value: str
+    pub label: str
+}
+
+fn to_hex(n: u64) -> str {
+    if n == 0 {
+        return "0x0"
+    }
+    let digits: [u8; 16] = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F']
+    let rev = std.bytes.Bytes.with_capacity(16)
+    let x = n
+    while x > 0 {
+        rev.push_byte(digits[x % 16])
+        x = x / 16
+    }
+    let rb = rev.view_of()
+    let out = std.bytes.Bytes.with_capacity(rb.len() + 2)
+    out.push_str("0x")
+    for i in 0..rb.len() {
+        out.push_byte(rb[rb.len() - 1 - i])
+    }
+    out.to_str() catch { Malformed { .. } => "0x0" }
+}
+
+fn to_bin(n: u64) -> str {
+    if n == 0 {
+        return "0b0"
+    }
+    let rev = std.bytes.Bytes.with_capacity(64)
+    let x = n
+    while x > 0 {
+        rev.push_byte(if x % 2 == 1 { '1' } else { '0' })
+        x = x / 2
+    }
+    let rb = rev.view_of()
+    let out = std.bytes.Bytes.with_capacity(rb.len() + 2)
+    out.push_str("0b")
+    for i in 0..rb.len() {
+        out.push_byte(rb[rb.len() - 1 - i])
+    }
+    out.to_str() catch { Malformed { .. } => "0b0" }
+}
+
+fn parse_simple_f64(s: str) -> Option<f64> {
+    let p = Parser { data: s.trim(), pos: 0, has_op: false, ok: true }
+    let v = parse_factor(mut p)
+    skip_ws(mut p)
+    if p.ok && p.pos == p.data.len() {
+        .Some(v)
+    } else {
+        .None
+    }
+}
+
+fn eval_conversion(q_lower: str) -> Option<SmartResult> {
+    // Expected: "<num> <from> to <to>" or "<num> <from> in <to>"
+    let sep = if q_lower.contains(" to ") { " to " } else if q_lower.contains(" in ") { " in " } else { return .None }
+    let parts = q_lower.split(sep)
+    if parts.len() != 2 {
+        return .None
+    }
+    let left = parts[0].trim()
+    let to_u = parts[1].trim()
+    let sp = try { left.find(" ")? } catch { NotFound { .. } => return .None }
+    let num_s = left[0..sp].trim()
+    let from_u = left[sp + 1..left.len()].trim()
+    let .Some(val) = parse_simple_f64(num_s) else { return .None }
+
+    // Temperature
+    if (from_u == "c" || from_u == "celsius") && (to_u == "f" || to_u == "fahrenheit") {
+        let r = val * 9.0 / 5.0 + 32.0
+        let f = format_result(r)
+        return .Some(SmartResult { display: "${f} °F", copy_value: f, label: "Temp · ${num_s} °C → °F" })
+    }
+    if (from_u == "f" || from_u == "fahrenheit") && (to_u == "c" || to_u == "celsius") {
+        let r = (val - 32.0) * 5.0 / 9.0
+        let f = format_result(r)
+        return .Some(SmartResult { display: "${f} °C", copy_value: f, label: "Temp · ${num_s} °F → °C" })
+    }
+
+    // Distance
+    let factor: Option<(f64, str, str)> = match "${from_u}->${to_u}" {
+        "km->mi" | "km->miles" => .Some((0.621371, "mi", "Distance"))
+        "mi->km" | "miles->km" => .Some((1.60934, "km", "Distance"))
+        "m->ft" | "m->feet" => .Some((3.28084, "ft", "Distance"))
+        "ft->m" | "feet->m" => .Some((0.3048, "m", "Distance"))
+        "cm->in" | "cm->inch" | "cm->inches" => .Some((0.393701, "in", "Distance"))
+        "in->cm" | "inch->cm" | "inches->cm" => .Some((2.54, "cm", "Distance"))
+        "kg->lb" | "kg->lbs" => .Some((2.20462, "lbs", "Weight"))
+        "lb->kg" | "lbs->kg" => .Some((0.453592, "kg", "Weight"))
+        "g->oz" => .Some((0.035274, "oz", "Weight"))
+        "oz->g" => .Some((28.3495, "g", "Weight"))
+        "l->gal" => .Some((0.264172, "gal", "Volume"))
+        "gal->l" => .Some((3.78541, "L", "Volume"))
+        "tb->gb" => .Some((1024.0, "GB", "Storage"))
+        "gb->mb" => .Some((1024.0, "MB", "Storage"))
+        "mb->kb" => .Some((1024.0, "KB", "Storage"))
+        "mb->gb" => .Some((0.0009765625, "GB", "Storage"))
+        "gb->tb" => .Some((0.0009765625, "TB", "Storage"))
+        // Offline reference currency rates (approx; instant & zero latency)
+        "usd->inr" => .Some((86.5, "INR", "Currency (est.)"))
+        "inr->usd" => .Some((0.01156, "USD", "Currency (est.)"))
+        "eur->inr" => .Some((94.0, "INR", "Currency (est.)"))
+        "inr->eur" => .Some((0.01064, "EUR", "Currency (est.)"))
+        "gbp->inr" => .Some((110.0, "INR", "Currency (est.)"))
+        "inr->gbp" => .Some((0.00909, "GBP", "Currency (est.)"))
+        "usd->eur" => .Some((0.92, "EUR", "Currency (est.)"))
+        "eur->usd" => .Some((1.087, "USD", "Currency (est.)"))
+        "usd->gbp" => .Some((0.79, "GBP", "Currency (est.)"))
+        "gbp->usd" => .Some((1.266, "USD", "Currency (est.)"))
+        _ => .None
+    }
+
+    match move factor {
+        .Some((mul, unit, cat)) => {
+            let f = format_result(val * mul)
+            .Some(SmartResult { display: "${f} ${unit}", copy_value: f, label: "${cat} · ${num_s} ${from_u} → ${unit}" })
+        }
+        .None => .None
+    }
+}
+
+/// Evaluates arithmetic, percentage (`18% of 2400`), unit/currency conversions,
+/// and base conversions (`hex 255`, `bin 42`).
+pub fn eval_smart(query: str) -> Option<SmartResult> {
+    let q = query.trim()
+    if q.len() < 2 {
+        return .None
+    }
+    let ql = std.text.ascii_lower_str(q)
+
+    // Base conversions
+    if ql.starts_with("hex ") {
+        let rest = ql[4..ql.len()].trim()
+        let n = std.num.parse_u64(rest) catch { Malformed { .. } => 0, std.Overflow { .. } => 0 }
+        if rest == "0" || n > 0 {
+            let h = to_hex(n)
+            return .Some(SmartResult { display: h.clone(), copy_value: h, label: "Base · Decimal ${n} → Hex (Enter to copy)" })
+        }
+    }
+    if ql.starts_with("bin ") {
+        let rest = ql[4..ql.len()].trim()
+        let n = std.num.parse_u64(rest) catch { Malformed { .. } => 0, std.Overflow { .. } => 0 }
+        if rest == "0" || n > 0 {
+            let bn = to_bin(n)
+            return .Some(SmartResult { display: bn.clone(), copy_value: bn, label: "Base · Decimal ${n} → Binary (Enter to copy)" })
+        }
+    }
+
+    // Percentage: "18% of 2400", "500 + 18%", "1200 - 15%"
+    if ql.contains("% of ") {
+        let parts = ql.split("% of ")
+        if parts.len() == 2 {
+            if parse_simple_f64(parts[0]) is .Some(pct) && parse_simple_f64(parts[1]) is .Some(base_v) {
+                let r = base_v * (pct / 100.0)
+                let f = format_result(r)
+                return .Some(SmartResult { display: "= ${f}", copy_value: f, label: "Percent · ${parts[0].trim()}% of ${parts[1].trim()} (Enter to copy)" })
+            }
+        }
+    }
+    if ql.ends_with("%") && ql.contains(" + ") {
+        let body = ql[0..ql.len() - 1].clone()
+        let parts = body.split(" + ")
+        if parts.len() == 2 {
+            if parse_simple_f64(parts[0]) is .Some(base_v) && parse_simple_f64(parts[1]) is .Some(pct) {
+                let r = base_v * (1.0 + pct / 100.0)
+                let f = format_result(r)
+                return .Some(SmartResult { display: "= ${f}", copy_value: f, label: "Percent · ${parts[0].trim()} + ${parts[1].trim()}% (Enter to copy)" })
+            }
+        }
+    }
+    if ql.ends_with("%") && ql.contains(" - ") {
+        let body = ql[0..ql.len() - 1].clone()
+        let parts = body.split(" - ")
+        if parts.len() == 2 {
+            if parse_simple_f64(parts[0]) is .Some(base_v) && parse_simple_f64(parts[1]) is .Some(pct) {
+                let r = base_v * (1.0 - pct / 100.0)
+                let f = format_result(r)
+                return .Some(SmartResult { display: "= ${f}", copy_value: f, label: "Percent · ${parts[0].trim()} - ${parts[1].trim()}% (Enter to copy)" })
+            }
+        }
+    }
+
+    // Unit & currency conversions
+    if eval_conversion(ql) is .Some(cv) {
+        return .Some(move cv)
+    }
+
+    // Plain arithmetic
+    let p = Parser { data: q, pos: 0, has_op: false, ok: true }
+    let val = parse_expr(mut p)
+    skip_ws(mut p)
+    if p.ok && p.has_op && p.pos == p.data.len() {
+        let f = format_result(val)
+        return .Some(SmartResult { display: "= ${f}", copy_value: f, label: "Calculator · ${p.data} (Enter to copy)" })
+    }
+    .None
+}
+
+pub fn eval_query(query: str) -> Option<f64> {
+    let q = query.trim()
+    if q.len() < 2 {
+        return .None
+    }
+    let p = Parser { data: q, pos: 0, has_op: false, ok: true }
+    let val = parse_expr(mut p)
+    skip_ws(mut p)
+    if p.ok && p.has_op && p.pos == p.data.len() {
+        .Some(val)
+    } else {
+        .None
+    }
+}

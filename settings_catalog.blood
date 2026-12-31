@@ -1,0 +1,24 @@
+namespace bloodlight.settings_catalog
+
+/// Adds searchable Windows 10/11 Settings deep-links (`ms-settings:*`) with zero overhead.
+pub fn append_windows_settings(mut out: Vec<bloodlight.index.Entry>) {
+    out.push(bloodlight.index.Entry { kind: .Action, title: "Wi-Fi Settings", title_lower: "wifi wi-fi wireless network settings", subtitle: "Settings · Network & internet", target: "ms-settings:network-wifi", score: 0 })
+    out.push(bloodlight.index.Entry { kind: .Action, title: "Bluetooth & Devices", title_lower: "bluetooth devices headphones settings", subtitle: "Settings · Bluetooth & devices", target: "ms-settings:bluetooth", score: 0 })
+    out.push(bloodlight.index.Entry { kind: .Action, title: "Display Settings", title_lower: "display screen brightness resolution monitor settings", subtitle: "Settings · System > Display", target: "ms-settings:display", score: 0 })
+    out.push(bloodlight.index.Entry { kind: .Action, title: "Sound & Audio", title_lower: "sound audio volume mic speaker settings", subtitle: "Settings · System > Sound", target: "ms-settings:sound", score: 0 })
+    out.push(bloodlight.index.Entry { kind: .Action, title: "Battery & Power", title_lower: "battery power sleep charging settings", subtitle: "Settings · System > Power & battery", target: "ms-settings:batterysaver", score: 0 })
+    out.push(bloodlight.index.Entry { kind: .Action, title: "Storage Settings", title_lower: "storage disk space cleanup settings", subtitle: "Settings · System > Storage", target: "ms-settings:storagesense", score: 0 })
+    out.push(bloodlight.index.Entry { kind: .Action, title: "Windows Update", title_lower: "windows update check updates patch settings", subtitle: "Settings · Windows Update", target: "ms-settings:windowsupdate", score: 0 })
+    out.push(bloodlight.index.Entry { kind: .Action, title: "Installed Apps", title_lower: "installed apps uninstall programs settings", subtitle: "Settings · Apps > Installed apps", target: "ms-settings:appsfeatures", score: 0 })
+    out.push(bloodlight.index.Entry { kind: .Action, title: "Default Apps", title_lower: "default apps browser associations settings", subtitle: "Settings · Apps > Default apps", target: "ms-settings:defaultapps", score: 0 })
+    out.push(bloodlight.index.Entry { kind: .Action, title: "Startup Apps", title_lower: "startup apps boot login settings", subtitle: "Settings · Apps > Startup", target: "ms-settings:startupapps", score: 0 })
+    out.push(bloodlight.index.Entry { kind: .Action, title: "Privacy & Security", title_lower: "privacy security permissions camera mic settings", subtitle: "Settings · Privacy & security", target: "ms-settings:privacy", score: 0 })
+    out.push(bloodlight.index.Entry { kind: .Action, title: "Personalization & Dark Mode", title_lower: "personalization theme wallpaper dark mode colors settings", subtitle: "Settings · Personalization", target: "ms-settings:personalization", score: 0 })
+    out.push(bloodlight.index.Entry { kind: .Action, title: "Notifications", title_lower: "notifications alerts focus dnd settings", subtitle: "Settings · System > Notifications", target: "ms-settings:notifications", score: 0 })
+    out.push(bloodlight.index.Entry { kind: .Action, title: "Network & VPN", title_lower: "network ethernet vpn proxy settings", subtitle: "Settings · Network & internet", target: "ms-settings:network", score: 0 })
+    out.push(bloodlight.index.Entry { kind: .Action, title: "Keyboard Settings", title_lower: "keyboard typing layout settings", subtitle: "Settings · Time & language > Typing", target: "ms-settings:typing", score: 0 })
+    out.push(bloodlight.index.Entry { kind: .Action, title: "Mouse & Touchpad", title_lower: "mouse touchpad cursor pointer settings", subtitle: "Settings · Bluetooth & devices > Mouse", target: "ms-settings:mousetouchpad", score: 0 })
+    out.push(bloodlight.index.Entry { kind: .Action, title: "Date & Time", title_lower: "date time clock timezone settings", subtitle: "Settings · Time & language", target: "ms-settings:dateandtime", score: 0 })
+    out.push(bloodlight.index.Entry { kind: .Action, title: "Windows Security & Firewall", title_lower: "windows security defender firewall antivirus settings", subtitle: "Settings · Windows Security", target: "windowsdefender:", score: 0 })
+    out.push(bloodlight.index.Entry { kind: .Action, title: "About This PC", title_lower: "about pc system specs ram cpu windows version settings", subtitle: "Settings · System > About", target: "ms-settings:about", score: 0 })
+}
