@@ -2,11 +2,22 @@
 PackageIdentifier: LavSarkari.BloodLight
 PackageVersion: 1.1.0
 InstallerType: exe
+Scope: user
 InstallModes:
   - interactive
+  - silent
+  - silentWithProgress
+InstallerSwitches:
+  Silent: /S
+  SilentWithProgress: /S
+UpgradeBehavior: install
+AppsAndFeaturesEntries:
+  - DisplayName: Bloodlight
+    Publisher: LavSarkari
+    DisplayVersion: 1.1.0
 Installers:
   - Architecture: x64
     InstallerUrl: https://github.com/LavSarkari/bloodlight/releases/download/v1.1.0/Bloodlight-Setup.exe
-    InstallerSha256: 3A06032E43D6F9A7375ACBC1B06D1A8B5A20B05EAC77C6A74BFEA47E01F038AE
+    InstallerSha256: C2D52EAEDA8535C21D57D910399952A06AEEF81C6715B1AF8468AA54914B3D7D
 ManifestType: installer
 ManifestVersion: 1.6.0

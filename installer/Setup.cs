@@ -9,8 +9,8 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Bloodlight Setup")]
 [assembly: AssemblyProduct("Bloodlight")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 public class SetupForm : Form {
     [DllImport("dwmapi.dll")]
@@ -184,8 +184,8 @@ public class SetupForm : Form {
             using (var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\Bloodlight")) {
                 if (key == null) return;
                 key.SetValue("DisplayName", "Bloodlight");
-                key.SetValue("DisplayVersion", "1.0.0");
-                key.SetValue("Publisher", "Bloodlight Open Source");
+                key.SetValue("DisplayVersion", "1.1.0");
+                key.SetValue("Publisher", "LavSarkari");
                 key.SetValue("InstallLocation", installDir);
                 key.SetValue("DisplayIcon", icoPath);
                 key.SetValue("NoModify", 1, RegistryValueKind.DWord);
@@ -287,10 +287,87 @@ public class SetupForm : Form {
         }
     }
 
+    public static void PerformInstall(bool startup, bool desktop, bool launch) {
+        StopExistingProcesses();
+
+        string installDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Programs", "Bloodlight"
+        );
+        string assetsDir = Path.Combine(installDir, "assets");
+        Directory.CreateDirectory(assetsDir);
+
+        foreach (string legacy in new[] { "bloodlight-hotkey.ps1", "bloodlight-settings.ps1", "start-bloodlight.vbs" }) {
+            string lp = Path.Combine(installDir, legacy);
+            try { if (File.Exists(lp)) File.Delete(lp); } catch {}
+        }
+        string legacyStartupVbs = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.Startup),
+            "Bloodlight.vbs"
+        );
+        try { if (File.Exists(legacyStartupVbs)) File.Delete(legacyStartupVbs); } catch {}
+
+        string exePath = Path.Combine(installDir, "bloodlight.exe");
+        string trayPath = Path.Combine(installDir, "bloodlight-tray.exe");
+        string uninstallPath = Path.Combine(installDir, "uninstall.ps1");
+        string icoPath = Path.Combine(assetsDir, "bloodlight.ico");
+
+        ExtractResource("bloodlight.exe", exePath);
+        ExtractResource("bloodlight-tray.exe", trayPath);
+        ExtractResource("uninstall.ps1", uninstallPath);
+        ExtractResource("bloodlight.ico", icoPath);
+
+        string startupLnk = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.Startup),
+            "Bloodlight.lnk"
+        );
+        if (startup) {
+            CreateShortcut(startupLnk, trayPath, installDir, icoPath, "BloodLight Global Hotkey Launcher");
+        } else {
+            try { if (File.Exists(startupLnk)) File.Delete(startupLnk); } catch {}
+        }
+
+        if (desktop) {
+            string desktopLnk = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                "Bloodlight.lnk"
+            );
+            CreateShortcut(desktopLnk, exePath, installDir, icoPath, "BloodLight Instant Launcher");
+
+            string smLnk = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.StartMenu),
+                "Programs", "Bloodlight.lnk"
+            );
+            CreateShortcut(smLnk, exePath, installDir, icoPath, "BloodLight Instant Launcher");
+        }
+
+        RegisterUninstall(installDir, icoPath, uninstallPath);
+
+        if (launch) {
+            Process.Start(new ProcessStartInfo(trayPath) {
+                WorkingDirectory = installDir,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+        }
+    }
+
     [STAThread]
-    public static void Main() {
+    public static int Main(string[] args) {
+        foreach (string a in args) {
+            string la = (a ?? "").Trim().ToLowerInvariant();
+            if (la == "/s" || la == "/silent" || la == "--silent" || la == "/quiet" || la == "-s") {
+                try {
+                    PerformInstall(true, true, false);
+                    return 0;
+                } catch {
+                    return 1;
+                }
+            }
+        }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         Application.Run(new SetupForm());
+        return 0;
     }
 }
