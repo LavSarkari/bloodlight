@@ -73,27 +73,19 @@ pub fn draw(s: SettingsState, mut v: ui.View<SettingsMsg>) {
 
         // Custom borderless header (no native OS titlebar)
         v.row("bs_hdr", ui.Box { w: .Fill, h: .Fixed(50.0), align: .Center, style: header_st }) { mut v =>
-            v.text("bs_title", "Bloodlight Settings", v.style(ui.Style {
+            v.text("bs_title", "BloodLight Settings", v.style(ui.Style {
                 color: .Some(c_title),
                 font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD),
             }))
             v.space()
-            v.row("bs_hk_wrap", ui.Box { w: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                v.row("bs_hk", ui.Box { w: .Hug, style: keycap_st }) { mut v =>
-                    v.text("bs_hk_t", "Alt+Space", v.style(ui.Style {
-                        color: .Some(c_body),
-                        font: ui.Font.sized(11.0, ui.FACE_MEDIUM),
-                    }))
-                }
-                ui.kit.button(
-                    mut v,
-                    "bs_x",
-                    "×",
-                    ui.kit.ButtonStyle { kind: .Ghost, size: .Sm, radius: 6.0, fill: false, disabled: false },
-                    .Dark,
-                    .Close,
-                )
-            }
+            ui.kit.button(
+                mut v,
+                "bs_x",
+                "×",
+                ui.kit.ButtonStyle { kind: .Ghost, size: .Sm, radius: 6.0, fill: false, disabled: false },
+                .Dark,
+                .Close,
+            )
         }
         v.rect("bs_sep1", ui.Box { w: .Fill, h: .Fixed(1.0), style: sep_st })
 
@@ -123,7 +115,7 @@ pub fn draw(s: SettingsState, mut v: ui.View<SettingsMsg>) {
                         color: .Some(c_title),
                         font: ui.Font.sized(13.0, ui.FACE_MEDIUM),
                     }))
-                    v.text("d_hk", "Click shortcut to cycle (applies instantly)", v.style(ui.Style {
+                    v.text("d_hk", "Click to cycle preset (or edit config.json)", v.style(ui.Style {
                         color: .Some(c_body),
                         font: ui.Font.sized(11.5, ui.FACE_REGULAR),
                     }))
@@ -146,7 +138,7 @@ pub fn draw(s: SettingsState, mut v: ui.View<SettingsMsg>) {
                         color: .Some(c_title),
                         font: ui.Font.sized(13.0, ui.FACE_MEDIUM),
                     }))
-                    v.text("d_focus", "Focus query input on Alt+Space", v.style(ui.Style {
+                    v.text("d_focus", "Focus query input on ${s.hotkey}", v.style(ui.Style {
                         color: .Some(c_body),
                         font: ui.Font.sized(11.5, ui.FACE_REGULAR),
                     }))
@@ -201,7 +193,7 @@ pub fn draw(s: SettingsState, mut v: ui.View<SettingsMsg>) {
 
         // Footer
         v.row("bs_ftr", ui.Box { w: .Fill, h: .Fixed(52.0), align: .Center, style: footer_st }) { mut v =>
-            v.text("bs_ver", "v1.0  ·  Blood 0.0.28  ·  100% local", v.style(ui.Style {
+            v.text("bs_ver", "v1.1  ·  Blood 0.0.28  ·  100% local", v.style(ui.Style {
                 color: .Some(c_faint),
                 font: ui.Font.sized(11.0, ui.FACE_REGULAR),
             }))

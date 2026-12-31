@@ -300,29 +300,59 @@ internal sealed class BloodlightTrayApp : Form {
         }
     }
 
-    private static uint ParseHotkeyMods(string spec) {
-        switch ((spec ?? "").Trim()) {
-            case "Ctrl+Space": return MOD_CONTROL | MOD_NOREPEAT;
-            case "Win+Alt+Space": return MOD_WIN | MOD_ALT | MOD_NOREPEAT;
-            case "Ctrl+Shift+Space": return MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT;
-            default: return MOD_ALT | MOD_NOREPEAT;
+    private static bool ParseHotkeySpec(string spec, out uint mods, out uint vk) {
+        mods = MOD_NOREPEAT;
+        vk = VK_SPACE;
+        string s = (spec ?? "Alt+Space").Trim();
+        if (string.IsNullOrEmpty(s)) s = "Alt+Space";
+        string[] parts = s.Split(new[] { '+' }, StringSplitOptions.RemoveEmptyEntries);
+        string keyPart = "Space";
+        foreach (string raw in parts) {
+            string p = raw.Trim().ToLowerInvariant();
+            if (p == "alt") mods |= MOD_ALT;
+            else if (p == "ctrl" || p == "control") mods |= MOD_CONTROL;
+            else if (p == "shift") mods |= MOD_SHIFT;
+            else if (p == "win" || p == "super" || p == "meta") mods |= MOD_WIN;
+            else keyPart = raw.Trim();
         }
+        if ((mods & ~MOD_NOREPEAT) == 0) mods |= MOD_ALT;
+        if (string.Equals(keyPart, "space", StringComparison.OrdinalIgnoreCase)) {
+            vk = VK_SPACE;
+            return true;
+        }
+        if (keyPart.Length == 1) {
+            char c = char.ToUpperInvariant(keyPart[0]);
+            if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+                vk = (uint)c;
+                return true;
+            }
+        }
+        Keys parsed;
+        if (Enum.TryParse(keyPart, true, out parsed) && parsed != Keys.None) {
+            vk = (uint)parsed;
+            return true;
+        }
+        return false;
     }
 
     private void ReloadHotkey() {
-        string next = ReadConfigString("hotkey", "Alt+Space");
-        if (next != "Alt+Space" && next != "Ctrl+Space" && next != "Win+Alt+Space" && next != "Ctrl+Shift+Space") {
-            next = "Alt+Space";
-        }
+        string next = ReadConfigString("hotkey", "Alt+Space").Trim();
+        if (string.IsNullOrEmpty(next)) next = "Alt+Space";
         if (_hotkeyRegistered && next == _activeHotkeyLabel) return;
+        uint mods;
+        uint vk;
+        if (!ParseHotkeySpec(next, out mods, out vk)) {
+            next = "Alt+Space";
+            mods = MOD_ALT | MOD_NOREPEAT;
+            vk = VK_SPACE;
+        }
         if (_hotkeyRegistered) {
             try { UnregisterHotKey(Handle, 1); } catch {}
             _hotkeyRegistered = false;
         }
         _activeHotkeyLabel = next;
-        uint mods = ParseHotkeyMods(next);
         for (int i = 0; i < 5; i++) {
-            if (RegisterHotKey(Handle, 1, mods, VK_SPACE)) {
+            if (RegisterHotKey(Handle, 1, mods, vk)) {
                 _hotkeyRegistered = true;
                 _tray.Text = "BloodLight (" + next + ")";
                 return;
@@ -418,7 +448,7 @@ internal sealed class BloodlightTrayApp : Form {
         ApplyDwmChrome(hwnd);
         var scr = Screen.FromPoint(Cursor.Position).WorkingArea;
         int targetX = scr.Left + (scr.Width - 520) / 2;
-        int targetY = scr.Top + (scr.Height - 388) / 2;
+        int targetY = scr.Top + (scr.Height - 418) / 2;
         SetWindowPos(hwnd, HWND_TOPMOST, targetX, targetY, 0, 0, SWP_NOSIZE | SWP_SHOWWINDOW);
         ForceForeground(hwnd);
     }
