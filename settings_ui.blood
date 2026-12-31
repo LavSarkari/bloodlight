@@ -4,6 +4,7 @@ namespace bloodlight.settings_ui
 pub enum SettingsMsg {
     ToggleStartup,
     ToggleAutofocus,
+    CycleHotkey,
     OpenDataFolder,
     ClearHistory,
     Close,
@@ -12,6 +13,7 @@ pub enum SettingsMsg {
 pub struct SettingsState {
     pub start_with_windows: bool
     pub auto_focus: bool
+    pub hotkey: str
     pub launches_count: u64
     pub searches_count: u64
     pub clips_count: u64
@@ -114,7 +116,30 @@ pub fn draw(s: SettingsState, mut v: ui.View<SettingsMsg>) {
 
             v.rect("bs_sep_mid", ui.Box { w: .Fill, h: .Fixed(1.0), style: sep_st })
 
-            // Row 2: Auto-focus on Alt+Space
+            // Row 2: Global hotkey selector (live hot-reload by bloodlight-tray.exe)
+            v.row("r_hotkey", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                v.col("r_hk_txt", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                    v.text("t_hk", "Global hotkey", v.style(ui.Style {
+                        color: .Some(c_title),
+                        font: ui.Font.sized(13.0, ui.FACE_MEDIUM),
+                    }))
+                    v.text("d_hk", "Click shortcut to cycle (applies instantly)", v.style(ui.Style {
+                        color: .Some(c_body),
+                        font: ui.Font.sized(11.5, ui.FACE_REGULAR),
+                    }))
+                }
+                v.row("hk_btn", ui.Box { w: .Hug, h: .Fixed(30.0), align: .Center, justify: .Center, style: keycap_st }) { mut v =>
+                    v.on_click(.CycleHotkey)
+                    v.text("hk_btn_t", s.hotkey, v.style(ui.Style {
+                        color: .Some(c_title),
+                        font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD),
+                    }))
+                }
+            }
+
+            v.rect("bs_sep_hk", ui.Box { w: .Fill, h: .Fixed(1.0), style: sep_st })
+
+            // Row 3: Auto-focus on hotkey
             v.row("r_focus", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
                 v.col("r_focus_txt", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
                     v.text("t_focus", "Auto-focus search bar", v.style(ui.Style {

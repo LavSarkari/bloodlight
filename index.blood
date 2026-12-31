@@ -145,6 +145,41 @@ pub fn build_index() -> (Vec<Entry>, IndexStats) needs { std.sys.Fs, std.sys.Env
         entries.push(move a)
     }
 
+    // Custom Script Commands: any .ps1 / .bat / .cmd / .exe in %LOCALAPPDATA%\Bloodlight\scripts\
+    let local_app = std.sys.Env.var("LOCALAPPDATA") ?? ""
+    if !local_app.is_empty() {
+        let scripts_dir = std.path.join(std.path.join(local_app, "Bloodlight"), "scripts")
+        if std.sys.Fs.exists(scripts_dir) ?? false {
+            scan_dir_entries(scripts_dir, .Action, 1, 200, mut entries)
+        }
+        // Live Open Windows snapshot written by bloodlight-tray.exe (Window Switcher)
+        let win_tsv = std.path.join(std.path.join(local_app, "Bloodlight"), "windows.tsv")
+        let win_raw = std.sys.Fs.read_text(win_tsv) catch {
+            std.sys.IoError { .. } => ""
+            Malformed { .. } => ""
+        }
+        for line in win_raw.lines() {
+            let trimmed = line.trim()
+            if trimmed.is_empty() {
+                continue
+            }
+            let tab = try { trimmed.find("\t")? } catch { NotFound { .. } => continue }
+            let hwnd = trimmed[0..tab].trim()
+            let title = trimmed[tab + 1..trimmed.len()].trim()
+            if !hwnd.is_empty() && !title.is_empty() {
+                let tl = std.text.ascii_lower_str(title)
+                entries.push(Entry {
+                    kind: .Action,
+                    title: title.clone(),
+                    title_lower: "win ${tl}",
+                    subtitle: "Switch Window · Enter to focus",
+                    target: "@focus_hwnd:${hwnd}",
+                    score: 0,
+                })
+            }
+        }
+    }
+
     let apps_before = entries.len()
     if !appdata.is_empty() {
         scan_dir_entries(std.path.join(appdata, "Microsoft\\Windows\\Start Menu\\Programs"), .App, 4, 400, mut entries)

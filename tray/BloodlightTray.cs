@@ -1,17 +1,20 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("Bloodlight")]
-[assembly: AssemblyDescription("Bloodlight Global Hotkey & System Tray Daemon")]
-[assembly: AssemblyProduct("Bloodlight")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyTitle("BloodLight")]
+[assembly: AssemblyDescription("BloodLight Global Hotkey, Warm Daemon, Clipboard & Window Switcher")]
+[assembly: AssemblyProduct("BloodLight")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 internal sealed class DarkColorTable : ProfessionalColorTable {
     private static readonly Color Bg = Color.FromArgb(14, 14, 18);
@@ -36,12 +39,10 @@ internal sealed class DarkMenuRenderer : ToolStripProfessionalRenderer {
     public DarkMenuRenderer() : base(new DarkColorTable()) {
         RoundedEdges = false;
     }
-
     protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e) {
         e.TextColor = e.Item.Enabled ? Color.FromArgb(242, 242, 246) : Color.FromArgb(120, 120, 130);
         base.OnRenderItemText(e);
     }
-
     protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e) {
         var r = new Rectangle(e.ImageRectangle.X + 2, e.ImageRectangle.Y + 2, e.ImageRectangle.Width - 4, e.ImageRectangle.Height - 4);
         using (var br = new SolidBrush(Color.FromArgb(220, 31, 58))) {
@@ -52,11 +53,18 @@ internal sealed class DarkMenuRenderer : ToolStripProfessionalRenderer {
 }
 
 internal sealed class BloodlightTrayApp : Form {
+    private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
     [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
     [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
+    [DllImport("user32.dll")] private static extern int GetWindowTextLength(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
     [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
@@ -64,12 +72,21 @@ internal sealed class BloodlightTrayApp : Form {
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
     [DllImport("user32.dll")] private static extern bool SetCursorPos(int X, int Y);
     [DllImport("user32.dll")] private static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, UIntPtr dwExtraInfo);
+    [DllImport("user32.dll")] private static extern bool AddClipboardFormatListener(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool RemoveClipboardFormatListener(IntPtr hwnd);
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
     private const int WM_HOTKEY = 0x0312;
+    private const int WM_CLIPBOARDUPDATE = 0x031D;
     private const uint MOD_ALT = 0x0001;
+    private const uint MOD_CONTROL = 0x0002;
+    private const uint MOD_SHIFT = 0x0004;
+    private const uint MOD_WIN = 0x0008;
     private const uint MOD_NOREPEAT = 0x4000;
     private const uint VK_SPACE = 0x20;
+    private const int SW_HIDE = 0;
+    private const int SW_SHOW = 5;
+    private const int SW_RESTORE = 9;
     private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
     private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
     private const int DWMWA_BORDER_COLOR = 34;
@@ -89,13 +106,21 @@ internal sealed class BloodlightTrayApp : Form {
     private readonly string _icoPath;
     private readonly NotifyIcon _tray;
     private readonly ToolStripMenuItem _startupItem;
+    private readonly ToolStripMenuItem _openItem;
+    private readonly FileSystemWatcher _cfgWatcher;
     private bool _hotkeyRegistered;
+    private string _activeHotkeyLabel = "Alt+Space";
+    private string _lastClip = "";
+    private Process _warmBar;
 
     public BloodlightTrayApp() {
         _trayExe = Assembly.GetExecutingAssembly().Location;
         _baseDir = Path.GetDirectoryName(_trayExe) ?? AppDomain.CurrentDomain.BaseDirectory;
         _exe = Path.Combine(_baseDir, "bloodlight.exe");
         _icoPath = Path.Combine(_baseDir, "assets", "bloodlight.ico");
+
+        Directory.CreateDirectory(GetDataDir());
+        Directory.CreateDirectory(Path.Combine(GetDataDir(), "scripts"));
 
         ShowInTaskbar = false;
         Opacity = 0;
@@ -113,11 +138,12 @@ internal sealed class BloodlightTrayApp : Form {
         };
         menu.Opening += (s, e) => {
             _startupItem.Checked = File.Exists(GetStartupShortcutPath());
+            _openItem.Text = "Open BloodLight    " + _activeHotkeyLabel;
         };
 
-        var openItem = new ToolStripMenuItem("Open Bloodlight    Alt+Space");
-        openItem.Click += (s, e) => ToggleBloodlight();
-        menu.Items.Add(openItem);
+        _openItem = new ToolStripMenuItem("Open BloodLight    Alt+Space");
+        _openItem.Click += (s, e) => ToggleBloodlight();
+        menu.Items.Add(_openItem);
 
         var settingsItem = new ToolStripMenuItem("Settings...");
         settingsItem.Click += (s, e) => OpenSettings();
@@ -132,11 +158,19 @@ internal sealed class BloodlightTrayApp : Form {
         _startupItem.Click += (s, e) => ToggleStartup();
         menu.Items.Add(_startupItem);
 
+        var scriptsItem = new ToolStripMenuItem("Open Scripts Folder");
+        scriptsItem.Click += (s, e) => {
+            string sd = Path.Combine(GetDataDir(), "scripts");
+            Directory.CreateDirectory(sd);
+            try { Process.Start("explorer.exe", "\"" + sd + "\""); } catch {}
+        };
+        menu.Items.Add(scriptsItem);
+
         var dataItem = new ToolStripMenuItem("Open Data Folder");
         dataItem.Click += (s, e) => {
-            string dataDir = GetDataDir();
-            Directory.CreateDirectory(dataDir);
-            try { Process.Start("explorer.exe", "\"" + dataDir + "\""); } catch {}
+            string dd = GetDataDir();
+            Directory.CreateDirectory(dd);
+            try { Process.Start("explorer.exe", "\"" + dd + "\""); } catch {}
         };
         menu.Items.Add(dataItem);
 
@@ -147,20 +181,34 @@ internal sealed class BloodlightTrayApp : Form {
         menu.Items.Add(exitItem);
 
         _tray = new NotifyIcon {
-            Text = "Bloodlight (Alt+Space)",
+            Text = "BloodLight (Alt+Space)",
             Icon = LoadTrayIcon(),
             ContextMenuStrip = menu,
             Visible = true
         };
         _tray.DoubleClick += (s, e) => ToggleBloodlight();
+
+        // Watch config.json for live hotkey changes from native Blood Settings
+        try {
+            _cfgWatcher = new FileSystemWatcher(GetDataDir(), "config.json") {
+                NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.CreationTime | NotifyFilters.Size,
+                EnableRaisingEvents = true
+            };
+            FileSystemEventHandler onChanged = (s, e) => {
+                try {
+                    BeginInvoke(new Action(() => {
+                        Thread.Sleep(80);
+                        ReloadHotkey();
+                    }));
+                } catch {}
+            };
+            _cfgWatcher.Changed += onChanged;
+            _cfgWatcher.Created += onChanged;
+        } catch {}
     }
 
     private Icon LoadTrayIcon() {
-        try {
-            if (File.Exists(_icoPath)) {
-                return new Icon(_icoPath);
-            }
-        } catch {}
+        try { if (File.Exists(_icoPath)) return new Icon(_icoPath); } catch {}
         try {
             Icon exeIcon = Icon.ExtractAssociatedIcon(_trayExe);
             if (exeIcon != null) return exeIcon;
@@ -177,29 +225,16 @@ internal sealed class BloodlightTrayApp : Form {
     }
 
     public static string GetDataDir() {
-        return Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Bloodlight"
-        );
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Bloodlight");
     }
 
     public static string GetStartupShortcutPath() {
-        return Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.Startup),
-            "Bloodlight.lnk"
-        );
-    }
-
-    public static string GetLegacyStartupVbsPath() {
-        return Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.Startup),
-            "Bloodlight.vbs"
-        );
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "Bloodlight.lnk");
     }
 
     public static void RemoveLegacyStartup() {
         try {
-            string vbs = GetLegacyStartupVbsPath();
+            string vbs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "Bloodlight.vbs");
             if (File.Exists(vbs)) File.Delete(vbs);
         } catch {}
     }
@@ -228,11 +263,9 @@ internal sealed class BloodlightTrayApp : Form {
         if (enabled) {
             string dir = Path.GetDirectoryName(trayExePath) ?? AppDomain.CurrentDomain.BaseDirectory;
             string ico = Path.Combine(dir, "assets", "bloodlight.ico");
-            CreateShortcut(lnk, trayExePath, dir, File.Exists(ico) ? ico : trayExePath, "Bloodlight Global Hotkey Launcher (Alt+Space)");
+            CreateShortcut(lnk, trayExePath, dir, File.Exists(ico) ? ico : trayExePath, "BloodLight Global Hotkey Launcher");
         } else {
-            try {
-                if (File.Exists(lnk)) File.Delete(lnk);
-            } catch {}
+            try { if (File.Exists(lnk)) File.Delete(lnk); } catch {}
         }
     }
 
@@ -244,6 +277,18 @@ internal sealed class BloodlightTrayApp : Form {
         } catch {}
     }
 
+    private static string ReadConfigString(string key, string fallback) {
+        try {
+            string cfg = Path.Combine(GetDataDir(), "config.json");
+            if (!File.Exists(cfg)) return fallback;
+            string raw = File.ReadAllText(cfg);
+            var m = Regex.Match(raw, "\"" + Regex.Escape(key) + "\"\\s*:\\s*\"([^\"]+)\"");
+            return m.Success ? m.Groups[1].Value : fallback;
+        } catch {
+            return fallback;
+        }
+    }
+
     private static bool ReadAutoFocusPref() {
         try {
             string cfg = Path.Combine(GetDataDir(), "config.json");
@@ -253,6 +298,92 @@ internal sealed class BloodlightTrayApp : Form {
         } catch {
             return true;
         }
+    }
+
+    private static uint ParseHotkeyMods(string spec) {
+        switch ((spec ?? "").Trim()) {
+            case "Ctrl+Space": return MOD_CONTROL | MOD_NOREPEAT;
+            case "Win+Alt+Space": return MOD_WIN | MOD_ALT | MOD_NOREPEAT;
+            case "Ctrl+Shift+Space": return MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT;
+            default: return MOD_ALT | MOD_NOREPEAT;
+        }
+    }
+
+    private void ReloadHotkey() {
+        string next = ReadConfigString("hotkey", "Alt+Space");
+        if (next != "Alt+Space" && next != "Ctrl+Space" && next != "Win+Alt+Space" && next != "Ctrl+Shift+Space") {
+            next = "Alt+Space";
+        }
+        if (_hotkeyRegistered && next == _activeHotkeyLabel) return;
+        if (_hotkeyRegistered) {
+            try { UnregisterHotKey(Handle, 1); } catch {}
+            _hotkeyRegistered = false;
+        }
+        _activeHotkeyLabel = next;
+        uint mods = ParseHotkeyMods(next);
+        for (int i = 0; i < 5; i++) {
+            if (RegisterHotKey(Handle, 1, mods, VK_SPACE)) {
+                _hotkeyRegistered = true;
+                _tray.Text = "BloodLight (" + next + ")";
+                return;
+            }
+            Thread.Sleep(200);
+        }
+        try {
+            _tray.ShowBalloonTip(3500, "BloodLight", next + " is already in use by another app.", ToolTipIcon.Warning);
+        } catch {}
+    }
+
+    private void OnClipboardChanged() {
+        try {
+            if (!Clipboard.ContainsText()) return;
+            string text = Clipboard.GetText();
+            if (string.IsNullOrWhiteSpace(text)) return;
+            string clean = text.Replace("\r", " ").Replace("\n", " ").Replace("\t", " ").Trim();
+            if (clean.Length > 240) clean = clean.Substring(0, 240);
+            if (clean == _lastClip) return;
+            _lastClip = clean;
+
+            string clipPath = Path.Combine(GetDataDir(), "clipboard.txt");
+            var list = new List<string> { clean };
+            if (File.Exists(clipPath)) {
+                foreach (var line in File.ReadAllLines(clipPath)) {
+                    string t = line.Trim();
+                    if (!string.IsNullOrEmpty(t) && t != clean && list.Count < 50) {
+                        list.Add(t);
+                    }
+                }
+            }
+            File.WriteAllLines(clipPath, list.ToArray(), Encoding.UTF8);
+        } catch {}
+    }
+
+    private static void WriteOpenWindowsSnapshot() {
+        try {
+            var rows = new List<string>();
+            EnumWindows((hwnd, lParam) => {
+                if (!IsWindowVisible(hwnd)) return true;
+                int len = GetWindowTextLength(hwnd);
+                if (len <= 0) return true;
+                var sb = new StringBuilder(len + 1);
+                GetWindowText(hwnd, sb, sb.Capacity);
+                string title = sb.ToString().Replace("\t", " ").Replace("\r", " ").Replace("\n", " ").Trim();
+                if (string.IsNullOrEmpty(title)) return true;
+                if (title == "BloodLight" || title == "Bloodlight Settings" || title == "Program Manager") return true;
+                rows.Add(hwnd.ToInt64().ToString() + "\t" + title);
+                return rows.Count < 40;
+            }, IntPtr.Zero);
+            File.WriteAllLines(Path.Combine(GetDataDir(), "windows.tsv"), rows.ToArray(), Encoding.UTF8);
+        } catch {}
+    }
+
+    private static void FocusWindowHandle(long rawHwnd) {
+        try {
+            var hwnd = new IntPtr(rawHwnd);
+            if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+            else ShowWindow(hwnd, SW_SHOW);
+            ForceForeground(hwnd);
+        } catch {}
     }
 
     private static void ApplyDwmChrome(IntPtr hwnd) {
@@ -275,7 +406,7 @@ internal sealed class BloodlightTrayApp : Form {
         if (fgThread != 0 && fgThread != myThread) {
             attached = AttachThreadInput(myThread, fgThread, true);
         }
-        ShowWindow(hwnd, 9);
+        ShowWindow(hwnd, SW_SHOW);
         BringWindowToTop(hwnd);
         SetForegroundWindow(hwnd);
         if (attached) {
@@ -287,7 +418,7 @@ internal sealed class BloodlightTrayApp : Form {
         ApplyDwmChrome(hwnd);
         var scr = Screen.FromPoint(Cursor.Position).WorkingArea;
         int targetX = scr.Left + (scr.Width - 520) / 2;
-        int targetY = scr.Top + (scr.Height - 344) / 2;
+        int targetY = scr.Top + (scr.Height - 388) / 2;
         SetWindowPos(hwnd, HWND_TOPMOST, targetX, targetY, 0, 0, SWP_NOSIZE | SWP_SHOWWINDOW);
         ForceForeground(hwnd);
     }
@@ -302,7 +433,7 @@ internal sealed class BloodlightTrayApp : Form {
 
         if (ReadAutoFocusPref()) {
             var oldPos = Cursor.Position;
-            Thread.Sleep(45);
+            Thread.Sleep(35);
             SetCursorPos(targetX + 260, targetY + 33);
             mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, UIntPtr.Zero);
             mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, UIntPtr.Zero);
@@ -337,15 +468,46 @@ internal sealed class BloodlightTrayApp : Form {
     }
 
     private void ToggleBloodlight() {
+        // Warm hide/show: instant <10 ms toggle when already resident!
+        if (_warmBar != null) {
+            try {
+                if (!_warmBar.HasExited) {
+                    _warmBar.Refresh();
+                    IntPtr hwnd = _warmBar.MainWindowHandle;
+                    if (hwnd != IntPtr.Zero) {
+                        if (IsWindowVisible(hwnd)) {
+                            ShowWindow(hwnd, SW_HIDE);
+                        } else {
+                            WriteOpenWindowsSnapshot();
+                            FocusAndStyleBar(hwnd);
+                        }
+                        return;
+                    }
+                }
+            } catch {}
+            _warmBar = null;
+        }
+
+        // Snapshot open windows before launching
+        WriteOpenWindowsSnapshot();
+
         var existing = Process.GetProcessesByName("bloodlight");
         if (existing.Length > 0) {
-            foreach (var p in existing) {
-                try { p.Kill(); } catch {}
+            IntPtr h = existing[0].MainWindowHandle;
+            if (h != IntPtr.Zero && IsWindowVisible(h)) {
+                ShowWindow(h, SW_HIDE);
+                _warmBar = existing[0];
+                return;
             }
-            return;
+            if (h != IntPtr.Zero) {
+                _warmBar = existing[0];
+                FocusAndStyleBar(h);
+                return;
+            }
         }
+
         if (!File.Exists(_exe)) {
-            _tray.ShowBalloonTip(3000, "Bloodlight", "bloodlight.exe was not found in " + _baseDir, ToolTipIcon.Warning);
+            _tray.ShowBalloonTip(3000, "BloodLight", "bloodlight.exe was not found in " + _baseDir, ToolTipIcon.Warning);
             return;
         }
         try {
@@ -355,6 +517,7 @@ internal sealed class BloodlightTrayApp : Form {
                 CreateNoWindow = true
             };
             var proc = Process.Start(psi);
+            _warmBar = proc;
             if (proc != null) {
                 ThreadPool.QueueUserWorkItem(_ => {
                     for (int i = 0; i < 60; i++) {
@@ -372,20 +535,6 @@ internal sealed class BloodlightTrayApp : Form {
         } catch {}
     }
 
-    private void EnsureHotKeyRegistered() {
-        for (int attempt = 0; attempt < 5; attempt++) {
-            if (RegisterHotKey(Handle, 1, MOD_ALT | MOD_NOREPEAT, VK_SPACE)) {
-                _hotkeyRegistered = true;
-                return;
-            }
-            Thread.Sleep(400);
-        }
-        _hotkeyRegistered = false;
-        try {
-            _tray.ShowBalloonTip(4000, "Bloodlight", "Alt+Space is already used by another app. Double-click this tray icon to open Bloodlight.", ToolTipIcon.Warning);
-        } catch {}
-    }
-
     protected override CreateParams CreateParams {
         get {
             var cp = base.CreateParams;
@@ -398,7 +547,8 @@ internal sealed class BloodlightTrayApp : Form {
     protected override void SetVisibleCore(bool value) {
         if (!IsHandleCreated) {
             CreateHandle();
-            EnsureHotKeyRegistered();
+            try { AddClipboardFormatListener(Handle); } catch {}
+            ReloadHotkey();
         }
         base.SetVisibleCore(false);
     }
@@ -406,11 +556,17 @@ internal sealed class BloodlightTrayApp : Form {
     protected override void WndProc(ref Message m) {
         if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == 1) {
             ToggleBloodlight();
+        } else if (m.Msg == WM_CLIPBOARDUPDATE) {
+            OnClipboardChanged();
         }
         base.WndProc(ref m);
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e) {
+        if (_cfgWatcher != null) {
+            try { _cfgWatcher.EnableRaisingEvents = false; _cfgWatcher.Dispose(); } catch {}
+        }
+        try { RemoveClipboardFormatListener(Handle); } catch {}
         if (_hotkeyRegistered) {
             try { UnregisterHotKey(Handle, 1); } catch {}
         }
@@ -431,13 +587,18 @@ internal sealed class BloodlightTrayApp : Form {
                 SetStartupEnabled(false, self);
                 return 0;
             }
+            if (args[0] == "--focus-hwnd" && args.Length > 1) {
+                long h;
+                if (long.TryParse(args[1], out h)) {
+                    FocusWindowHandle(h);
+                }
+                return 0;
+            }
         }
 
         bool createdNew;
         using (var mutex = new Mutex(true, "Local\\BloodlightTrayDaemon", out createdNew)) {
-            if (!createdNew) {
-                return 0;
-            }
+            if (!createdNew) return 0;
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new BloodlightTrayApp());

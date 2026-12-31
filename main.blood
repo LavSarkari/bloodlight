@@ -34,7 +34,7 @@ fn copy_to_clipboard(text: str) -> bool needs { std.sys.Process } {
     run_shell_silent("echo|set /p=\"${escaped}\" | clip")
 }
 
-fn launch_entry(e: bloodlight.index.Entry) -> (str, bool) needs { std.sys.Process } {
+fn launch_entry(e: bloodlight.index.Entry) -> (str, bool) needs { std.sys.Process, std.sys.Fs, std.sys.Env } {
     if e.kind == .Calc || e.kind == .Copy {
         if e.target == "@uuid" {
             let _ = run_shell_silent("powershell -NoProfile -Command \"[guid]::NewGuid().ToString() | Set-Clipboard\"")
@@ -48,6 +48,16 @@ fn launch_entry(e: bloodlight.index.Entry) -> (str, bool) needs { std.sys.Proces
         let term = raw_t.replace(" ", "%20")
         let _ = run_shell_silent("start \"\" \"search-ms:query=${term}&crumb=System.Generic.String%3A${term}\"")
         return ("Opened Search", true)
+    }
+    if e.target.starts_with("@focus_hwnd:") {
+        let hwnd = e.target[12..e.target.len()].clone()
+        let tray = tray_exe_path()
+        let _ = run_shell_silent("\"${tray}\" --focus-hwnd ${hwnd}")
+        return ("Switched", true)
+    }
+    if e.target.ends_with(".ps1") {
+        let _ = run_shell_silent("powershell -NoProfile -ExecutionPolicy Bypass -File \"${e.target}\"")
+        return ("Ran script", true)
     }
     if e.target == "@bloodset" {
         let _ = run_shell_silent("start \"\" \"bloodlight.exe\" --settings")
@@ -144,14 +154,36 @@ fn read_autofocus_pref() -> bool needs { std.sys.Fs, std.sys.Env } {
     !raw.contains("\"auto_focus\": false") && !raw.contains("\"auto_focus\":false")
 }
 
-fn write_autofocus_pref(enabled: bool) needs { std.sys.Fs, std.sys.Env } {
+fn read_hotkey_pref() -> str needs { std.sys.Fs, std.sys.Env } {
+    let dir = bloodlight.store.store_dir()
+    if dir.is_empty() {
+        return "Alt+Space"
+    }
+    let raw = std.sys.Fs.read_text(std.path.join(dir, "config.json")) catch {
+        std.sys.IoError { .. } => return "Alt+Space"
+        Malformed { .. } => return "Alt+Space"
+    }
+    if raw.contains("\"Ctrl+Shift+Space\"") { return "Ctrl+Shift+Space" }
+    if raw.contains("\"Win+Alt+Space\"") { return "Win+Alt+Space" }
+    if raw.contains("\"Ctrl+Space\"") { return "Ctrl+Space" }
+    "Alt+Space"
+}
+
+fn next_hotkey(cur: str) -> str {
+    if cur == "Alt+Space" { return "Ctrl+Space" }
+    if cur == "Ctrl+Space" { return "Win+Alt+Space" }
+    if cur == "Win+Alt+Space" { return "Ctrl+Shift+Space" }
+    "Alt+Space"
+}
+
+fn write_config_prefs(hotkey: str, auto_focus: bool) needs { std.sys.Fs, std.sys.Env } {
     let dir = bloodlight.store.store_dir()
     if dir.is_empty() {
         return
     }
     let _ = try { std.sys.Fs.make_dir_all(dir)? } catch { std.sys.IoError { .. } => () }
-    let flag = if enabled { "true" } else { "false" }
-    let json = "{\n  \"hotkey\": \"Alt+Space\",\n  \"auto_focus\": ${flag}\n}\n"
+    let flag = if auto_focus { "true" } else { "false" }
+    let json = "{\n  \"hotkey\": \"${hotkey}\",\n  \"auto_focus\": ${flag}\n}\n"
     let _ = try { std.sys.write_text(std.path.join(dir, "config.json"), json)? } catch { std.sys.IoError { .. } => () }
 }
 
@@ -173,6 +205,7 @@ fn launch_settings_gui() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process,
     let st = bloodlight.settings_ui.SettingsState {
         start_with_windows: is_startup,
         auto_focus: read_autofocus_pref(),
+        hotkey: read_hotkey_pref(),
         launches_count: user_store.frecency.len(),
         searches_count: user_store.history.len(),
         clips_count: user_store.clipboard.len(),
@@ -187,8 +220,8 @@ fn launch_settings_gui() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process,
             { _s, mut sh =>
                 let spec = ui.app.WindowSpec {
                     kind: .FloatingPanel {
-                        size: ui.Size { w: 520.0, h: 344.0 },
-                        origin: .Some(ui.app.Point.new(508.0, 200.0)),
+                        size: ui.Size { w: 520.0, h: 388.0 },
+                        origin: .Some(ui.app.Point.new(508.0, 180.0)),
                         min: .None,
                         focus: .Activating,
                         ignores_mouse: false,
@@ -220,8 +253,13 @@ fn launch_settings_gui() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process,
                     }
                     .ToggleAutofocus => {
                         s.auto_focus = !s.auto_focus
-                        write_autofocus_pref(s.auto_focus)
+                        write_config_prefs(s.hotkey, s.auto_focus)
                         s.toast = if s.auto_focus { "Auto-focus enabled" } else { "Auto-focus disabled" }
+                    }
+                    .CycleHotkey => {
+                        s.hotkey = next_hotkey(s.hotkey)
+                        write_config_prefs(s.hotkey, s.auto_focus)
+                        s.toast = "Hotkey set to ${s.hotkey}"
                     }
                     .OpenDataFolder => {
                         let dir = bloodlight.store.store_dir()
