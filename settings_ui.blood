@@ -1,0 +1,193 @@
+namespace bloodlight.settings_ui
+
+@derive(Copy, Eq)
+pub enum SettingsMsg {
+    ToggleStartup,
+    ToggleAutofocus,
+    OpenDataFolder,
+    ClearHistory,
+    Close,
+}
+
+pub struct SettingsState {
+    pub start_with_windows: bool
+    pub auto_focus: bool
+    pub launches_count: u64
+    pub searches_count: u64
+    pub clips_count: u64
+    pub toast: str
+}
+
+pub fn draw(s: SettingsState, mut v: ui.View<SettingsMsg>) {
+    // Canvas Ink-Black design tokens (matching main Bloodlight bar)
+    let c_ink = ui.Color.srgb(6, 6, 8, 1.0)
+    let c_rim = ui.Color.srgb(255, 255, 255, 0.09)
+    let c_hairline = ui.Color.srgb(255, 255, 255, 0.07)
+    let c_pill_bg = ui.Color.srgb(255, 255, 255, 0.05)
+    let c_pill_rim = ui.Color.srgb(255, 255, 255, 0.10)
+    let c_title = ui.Color.srgb(245, 245, 247, 1.0)
+    let c_body = ui.Color.srgb(156, 156, 166, 1.0)
+    let c_faint = ui.Color.srgb(112, 112, 122, 1.0)
+    let c_ok = ui.Color.srgb(110, 231, 183, 1.0)
+
+    let done_st = v.style(ui.Style {
+        bg: .Some(ui.Color.srgb(220, 31, 58, 1.0)),
+        radius: 7.0,
+        corners: .Rounded,
+        pad: ui.Insets.xy(16.0, 6.0),
+    })
+    let root_st = v.style(ui.Style {
+        bg: .Some(c_ink),
+        border: .Some(c_rim),
+        border_w: 1.0,
+        radius: 8.0,
+        corners: .Rounded,
+    })
+    let header_st = v.style(ui.Style {
+        pad: ui.Insets.xy(20.0, 14.0),
+    })
+    let body_st = v.style(ui.Style {
+        pad: ui.Insets.xy(20.0, 16.0),
+    })
+    let footer_st = v.style(ui.Style {
+        pad: ui.Insets.xy(20.0, 12.0),
+    })
+    let sep_st = v.style(ui.Style {
+        bg: .Some(c_hairline),
+    })
+    let keycap_st = v.style(ui.Style {
+        bg: .Some(c_pill_bg),
+        border: .Some(c_pill_rim),
+        border_w: 1.0,
+        radius: 5.0,
+        corners: .Rounded,
+        pad: ui.Insets.xy(7.0, 2.0),
+    })
+
+    let no_mod = ui.Mods { cmd: false, shift: false, opt: false, ctrl: false }
+
+    v.col("bs_root", ui.Box { w: .Fill, h: .Fill, gap: 0.0, style: root_st }) { mut v =>
+        v.key(.Escape, no_mod, .Close)
+
+        // Custom borderless header (no native OS titlebar)
+        v.row("bs_hdr", ui.Box { w: .Fill, h: .Fixed(50.0), align: .Center, style: header_st }) { mut v =>
+            v.text("bs_title", "Bloodlight Settings", v.style(ui.Style {
+                color: .Some(c_title),
+                font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD),
+            }))
+            v.space()
+            v.row("bs_hk_wrap", ui.Box { w: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                v.row("bs_hk", ui.Box { w: .Hug, style: keycap_st }) { mut v =>
+                    v.text("bs_hk_t", "Alt+Space", v.style(ui.Style {
+                        color: .Some(c_body),
+                        font: ui.Font.sized(11.0, ui.FACE_MEDIUM),
+                    }))
+                }
+                ui.kit.button(
+                    mut v,
+                    "bs_x",
+                    "×",
+                    ui.kit.ButtonStyle { kind: .Ghost, size: .Sm, radius: 6.0, fill: false, disabled: false },
+                    .Dark,
+                    .Close,
+                )
+            }
+        }
+        v.rect("bs_sep1", ui.Box { w: .Fill, h: .Fixed(1.0), style: sep_st })
+
+        // Main preferences content
+        v.col("bs_body", ui.Box { w: .Fill, h: .Fill, gap: 16.0, style: body_st }) { mut v =>
+            // Row 1: Launch at login
+            v.row("r_startup", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                v.col("r_startup_txt", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                    v.text("t_startup", "Launch at login", v.style(ui.Style {
+                        color: .Some(c_title),
+                        font: ui.Font.sized(13.0, ui.FACE_MEDIUM),
+                    }))
+                    v.text("d_startup", "Start silently in the System Tray", v.style(ui.Style {
+                        color: .Some(c_body),
+                        font: ui.Font.sized(11.5, ui.FACE_REGULAR),
+                    }))
+                }
+                ui.kit.switch(mut v, "sw_startup", "", s.start_with_windows, .ToggleStartup, .Dark)
+            }
+
+            v.rect("bs_sep_mid", ui.Box { w: .Fill, h: .Fixed(1.0), style: sep_st })
+
+            // Row 2: Auto-focus on Alt+Space
+            v.row("r_focus", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                v.col("r_focus_txt", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                    v.text("t_focus", "Auto-focus search bar", v.style(ui.Style {
+                        color: .Some(c_title),
+                        font: ui.Font.sized(13.0, ui.FACE_MEDIUM),
+                    }))
+                    v.text("d_focus", "Focus query input on Alt+Space", v.style(ui.Style {
+                        color: .Some(c_body),
+                        font: ui.Font.sized(11.5, ui.FACE_REGULAR),
+                    }))
+                }
+                ui.kit.switch(mut v, "sw_focus", "", s.auto_focus, .ToggleAutofocus, .Dark)
+            }
+
+            v.rect("bs_sep_data", ui.Box { w: .Fill, h: .Fixed(1.0), style: sep_st })
+
+            // Section 3: Local data (flat layout, no nested card)
+            v.col("r_data", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+                v.row("r_data_top", ui.Box { w: .Fill, align: .Center }) { mut v =>
+                    v.text("t_data", "Local data", v.style(ui.Style {
+                        color: .Some(c_title),
+                        font: ui.Font.sized(13.0, ui.FACE_MEDIUM),
+                    }))
+                    v.space()
+                    v.text("v_data", "${s.launches_count} launches  ·  ${s.searches_count} searches  ·  ${s.clips_count} clips", v.style(ui.Style {
+                        color: .Some(c_faint),
+                        font: ui.Font.sized(11.5, ui.FACE_REGULAR),
+                    }))
+                }
+                v.row("r_data_acts", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+                    ui.kit.button(
+                        mut v,
+                        "open_data",
+                        "Open data folder",
+                        ui.kit.ButtonStyle { kind: .Secondary, size: .Sm, radius: 7.0, fill: false, disabled: false },
+                        .Dark,
+                        .OpenDataFolder,
+                    )
+                    ui.kit.button(
+                        mut v,
+                        "clear_hist",
+                        "Clear history",
+                        ui.kit.ButtonStyle { kind: .Ghost, size: .Sm, radius: 7.0, fill: false, disabled: false },
+                        .Dark,
+                        .ClearHistory,
+                    )
+                    v.space()
+                    if !s.toast.is_empty() {
+                        v.text("bs_toast", s.toast, v.style(ui.Style {
+                            color: .Some(c_ok),
+                            font: ui.Font.sized(11.5, ui.FACE_MEDIUM),
+                        }))
+                    }
+                }
+            }
+        }
+
+        v.rect("bs_sep2", ui.Box { w: .Fill, h: .Fixed(1.0), style: sep_st })
+
+        // Footer
+        v.row("bs_ftr", ui.Box { w: .Fill, h: .Fixed(52.0), align: .Center, style: footer_st }) { mut v =>
+            v.text("bs_ver", "v1.0  ·  Blood 0.0.28  ·  100% local", v.style(ui.Style {
+                color: .Some(c_faint),
+                font: ui.Font.sized(11.0, ui.FACE_REGULAR),
+            }))
+            v.space()
+            v.row("done", ui.Box { w: .Hug, h: .Fixed(30.0), align: .Center, justify: .Center, style: done_st }) { mut v =>
+                v.on_click(.Close)
+                v.text("done_t", "Done", v.style(ui.Style {
+                    color: .Some(ui.Color.srgb(255, 255, 255, 1.0)),
+                    font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD),
+                }))
+            }
+        }
+    }
+}

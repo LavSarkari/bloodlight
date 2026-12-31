@@ -1,0 +1,370 @@
+namespace bloodlight.gui
+
+pub enum Msg {
+    QueryEdit(ui.FieldChange),
+    MoveUp,
+    MoveDown,
+    LaunchSelected,
+    RevealSelected,
+    CopySelected,
+    LaunchIndex(u64),
+    SetFilter(u64),
+    CycleFilter,
+    Reindex,
+    ClearOrReset,
+    FocusInput,
+    WindowFocus(bool),
+}
+
+pub struct AppState {
+    pub query_field: ui.TextField
+    pub all_entries: Vec<bloodlight.index.Entry>
+    pub stats: bloodlight.index.IndexStats
+    pub results: Vec<bloodlight.index.Entry>
+    pub user_store: bloodlight.store.UserStore
+    pub selected: u64
+    pub filter: u64
+    pub status_msg: str
+    pub did_focus: bool
+    pub ever_focused: bool
+}
+
+fn short_str(s: str, max_len: u64) -> str {
+    if s.len() <= max_len {
+        return s.clone()
+    }
+    "${s[0..max_len]}..."
+}
+
+fn filter_name(f: u64) -> str {
+    match f {
+        1 => "APPS"
+        2 => "FILES"
+        3 => "CLIP"
+        _ => ""
+    }
+}
+
+fn draw_badge_tile(
+    mut v: ui.View<Msg>,
+    key: str,
+    fg: ui.Color,
+    bg: ui.Color,
+    rim: ui.Color,
+    label: str,
+) {
+    let tile_st = v.style(ui.Style {
+        bg: .Some(bg),
+        border: .Some(rim),
+        border_w: 1.0,
+        radius: 9.0,
+        corners: .Squircle,
+    })
+    v.col(key, ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), align: .Center, justify: .Center, style: tile_st }) { mut v =>
+        v.text("lbl", label, v.style(ui.Style {
+            color: .Some(fg),
+            font: ui.Font.sized(9.5, ui.FACE_BOLD),
+        }))
+    }
+}
+
+/// Renders a crisp, uniform 32x32 Raycast-style squircle icon tile with smart file-type
+/// and folder detection (instant fallback for every app, file, extension, and action).
+fn draw_icon_tile(mut v: ui.View<Msg>, key: str, item: bloodlight.index.Entry) {
+    // Render real native Windows app icon uploaded to GPU whenever available!
+    if !item.icon_id.is_none() {
+        ui.kit.avatar_image(mut v, key, item.icon_id, 32.0, .Rounded)
+        return
+    }
+
+    let k = item.kind
+    let tl = item.title_lower
+
+    // Smart file-type & folder tiles
+    if k == .File {
+        if tl.ends_with(".pdf") {
+            draw_badge_tile(mut v, key, ui.Color.srgb(248, 113, 113, 1.0), ui.Color.srgb(220, 38, 38, 0.18), ui.Color.srgb(248, 113, 113, 0.40), "PDF")
+            return
+        }
+        if tl.ends_with(".exe") || tl.ends_with(".msi") {
+            draw_badge_tile(mut v, key, ui.Color.srgb(52, 211, 153, 1.0), ui.Color.srgb(16, 185, 129, 0.18), ui.Color.srgb(52, 211, 153, 0.40), "EXE")
+            return
+        }
+        if tl.ends_with(".lnk") || tl.ends_with(".url") {
+            draw_badge_tile(mut v, key, ui.Color.srgb(244, 63, 94, 1.0), ui.Color.srgb(220, 31, 58, 0.18), ui.Color.srgb(244, 63, 94, 0.40), "APP")
+            return
+        }
+        if tl.ends_with(".png") || tl.ends_with(".jpg") || tl.ends_with(".jpeg") || tl.ends_with(".webp") || tl.ends_with(".gif") || tl.ends_with(".svg") || tl.ends_with(".ico") {
+            draw_badge_tile(mut v, key, ui.Color.srgb(34, 211, 238, 1.0), ui.Color.srgb(6, 182, 212, 0.18), ui.Color.srgb(34, 211, 238, 0.40), "IMG")
+            return
+        }
+        if tl.ends_with(".zip") || tl.ends_with(".rar") || tl.ends_with(".7z") || tl.ends_with(".tar") || tl.ends_with(".gz") {
+            draw_badge_tile(mut v, key, ui.Color.srgb(192, 132, 252, 1.0), ui.Color.srgb(168, 85, 247, 0.18), ui.Color.srgb(192, 132, 252, 0.40), "ZIP")
+            return
+        }
+        if tl.ends_with(".blood") || tl.ends_with(".py") || tl.ends_with(".js") || tl.ends_with(".ts") || tl.ends_with(".rs") || tl.ends_with(".go") || tl.ends_with(".cs") || tl.ends_with(".json") || tl.ends_with(".html") || tl.ends_with(".css") || tl.ends_with(".ps1") {
+            draw_badge_tile(mut v, key, ui.Color.srgb(251, 191, 36, 1.0), ui.Color.srgb(245, 158, 11, 0.16), ui.Color.srgb(251, 191, 36, 0.36), "</>")
+            return
+        }
+        if tl.ends_with(".docx") || tl.ends_with(".doc") || tl.ends_with(".md") || tl.ends_with(".txt") {
+            draw_badge_tile(mut v, key, ui.Color.srgb(96, 165, 250, 1.0), ui.Color.srgb(59, 130, 246, 0.18), ui.Color.srgb(96, 165, 250, 0.38), "DOC")
+            return
+        }
+        if tl.ends_with(".xlsx") || tl.ends_with(".xls") || tl.ends_with(".csv") {
+            draw_badge_tile(mut v, key, ui.Color.srgb(74, 222, 128, 1.0), ui.Color.srgb(34, 197, 94, 0.16), ui.Color.srgb(74, 222, 128, 0.36), "XLS")
+            return
+        }
+        if tl.ends_with(".pptx") || tl.ends_with(".ppt") {
+            draw_badge_tile(mut v, key, ui.Color.srgb(251, 146, 60, 1.0), ui.Color.srgb(249, 115, 22, 0.18), ui.Color.srgb(251, 146, 60, 0.38), "PPT")
+            return
+        }
+        if tl.ends_with(".mp4") || tl.ends_with(".mkv") || tl.ends_with(".mov") || tl.ends_with(".mp3") || tl.ends_with(".wav") {
+            draw_badge_tile(mut v, key, ui.Color.srgb(244, 114, 182, 1.0), ui.Color.srgb(236, 72, 153, 0.18), ui.Color.srgb(244, 114, 182, 0.38), "AV")
+            return
+        }
+        // Folder (no extension): golden minimal folder icon
+        if !tl.contains(".") {
+            let fg = ui.Color.srgb(251, 191, 36, 1.0)
+            let tile_st = v.style(ui.Style {
+                bg: .Some(ui.Color.srgb(245, 158, 11, 0.16)),
+                border: .Some(ui.Color.srgb(251, 191, 36, 0.36)),
+                border_w: 1.0,
+                radius: 9.0,
+                corners: .Squircle,
+            })
+            let f_body = v.style(ui.Style { bg: .Some(fg), radius: 2.0, corners: .Rounded })
+            v.col(key, ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), align: .Center, justify: .Center, style: tile_st }) { mut v =>
+                v.col("fd", ui.Box { w: .Hug, h: .Hug, gap: 1.0, align: .Start }) { mut v =>
+                    v.rect("ft", ui.Box { w: .Fixed(7.0), h: .Fixed(2.5), style: f_body })
+                    v.rect("fb", ui.Box { w: .Fixed(15.0), h: .Fixed(9.0), style: f_body })
+                }
+            }
+            return
+        }
+    }
+
+    let fg = match k {
+        .App => ui.Color.srgb(244, 63, 94, 1.0)
+        .File => ui.Color.srgb(96, 165, 250, 1.0)
+        .Action => ui.Color.srgb(251, 191, 36, 1.0)
+        .Calc => ui.Color.srgb(52, 211, 153, 1.0)
+        .Web => ui.Color.srgb(203, 213, 225, 1.0)
+        .Copy => ui.Color.srgb(192, 132, 252, 1.0)
+    }
+    let bg = match k {
+        .App => ui.Color.srgb(220, 31, 58, 0.16)
+        .File => ui.Color.srgb(59, 130, 246, 0.16)
+        .Action => ui.Color.srgb(245, 158, 11, 0.15)
+        .Calc => ui.Color.srgb(16, 185, 129, 0.16)
+        .Web => ui.Color.srgb(148, 163, 184, 0.14)
+        .Copy => ui.Color.srgb(168, 85, 247, 0.16)
+    }
+    let rim = match k {
+        .App => ui.Color.srgb(220, 31, 58, 0.36)
+        .File => ui.Color.srgb(96, 165, 250, 0.34)
+        .Action => ui.Color.srgb(251, 191, 36, 0.32)
+        .Calc => ui.Color.srgb(52, 211, 153, 0.34)
+        .Web => ui.Color.srgb(203, 213, 225, 0.24)
+        .Copy => ui.Color.srgb(192, 132, 252, 0.34)
+    }
+
+    let tile_st = v.style(ui.Style {
+        bg: .Some(bg),
+        border: .Some(rim),
+        border_w: 1.0,
+        radius: 9.0,
+        corners: .Squircle,
+    })
+    let fg_dot = v.style(ui.Style { bg: .Some(fg), radius: 1.5, corners: .Rounded })
+    let fg_bar = v.style(ui.Style { bg: .Some(fg), radius: 1.0, corners: .Capsule })
+
+    v.col(key, ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), align: .Center, justify: .Center, style: tile_st }) { mut v =>
+        match k {
+            .App => {
+                v.col("ag", ui.Box { w: .Hug, h: .Hug, gap: 3.0 }) { mut v =>
+                    v.row("r1", ui.Box { w: .Hug, h: .Hug, gap: 3.0 }) { mut v =>
+                        v.rect("a1", ui.Box { w: .Fixed(5.5), h: .Fixed(5.5), style: fg_dot })
+                        v.rect("a2", ui.Box { w: .Fixed(5.5), h: .Fixed(5.5), style: fg_dot })
+                    }
+                    v.row("r2", ui.Box { w: .Hug, h: .Hug, gap: 3.0 }) { mut v =>
+                        v.rect("a3", ui.Box { w: .Fixed(5.5), h: .Fixed(5.5), style: fg_dot })
+                        v.rect("a4", ui.Box { w: .Fixed(5.5), h: .Fixed(5.5), style: fg_dot })
+                    }
+                }
+            }
+            .File => {
+                v.col("doc", ui.Box { w: .Hug, h: .Hug, gap: 3.0, align: .Start }) { mut v =>
+                    v.rect("l1", ui.Box { w: .Fixed(13.0), h: .Fixed(2.0), style: fg_bar })
+                    v.rect("l2", ui.Box { w: .Fixed(13.0), h: .Fixed(2.0), style: fg_bar })
+                    v.rect("l3", ui.Box { w: .Fixed(8.5), h: .Fixed(2.0), style: fg_bar })
+                }
+            }
+            .Action => {
+                v.text("cmd", ">_", v.style(ui.Style {
+                    color: .Some(fg),
+                    font: ui.Font.sized(11.5, ui.FACE_BOLD),
+                }))
+            }
+            .Calc => {
+                v.col("eq", ui.Box { w: .Hug, h: .Hug, gap: 4.0 }) { mut v =>
+                    v.rect("e1", ui.Box { w: .Fixed(13.0), h: .Fixed(2.2), style: fg_bar })
+                    v.rect("e2", ui.Box { w: .Fixed(13.0), h: .Fixed(2.2), style: fg_bar })
+                }
+            }
+            .Web => {
+                v.row("gl", ui.Box { w: .Fixed(14.0), h: .Fixed(14.0), align: .Center, justify: .Center, style: v.style(ui.Style {
+                    border: .Some(fg),
+                    border_w: 1.6,
+                    radius: 7.0,
+                    corners: .Circle,
+                }) }) { mut v =>
+                    v.rect("gh", ui.Box { w: .Fixed(11.0), h: .Fixed(1.4), style: fg_bar })
+                }
+            }
+            .Copy => {
+                v.row("cp", ui.Box { w: .Fixed(12.0), h: .Fixed(13.0), style: v.style(ui.Style {
+                    border: .Some(fg),
+                    border_w: 1.6,
+                    radius: 3.0,
+                    corners: .Rounded,
+                }) }) { mut _v => () }
+            }
+        }
+    }
+}
+
+pub fn draw(s: AppState, mut v: ui.View<Msg>) {
+    let q_empty = s.query_field.value.trim().is_empty()
+
+    // Pure Canvas Ink-Black (#060608) — zero milky gray wash
+    let c_glass = ui.Color.srgb(6, 6, 8, 0.98)
+    let c_divider = ui.Color.srgb(255, 255, 255, 0.08)
+    let c_sel = ui.Color.srgb(220, 31, 58, 0.22)
+    let c_sel_rim = ui.Color.srgb(220, 31, 58, 0.56)
+    let c_hover = ui.Color.srgb(255, 255, 255, 0.05)
+    let c_crimson = ui.Color.srgb(220, 31, 58, 1.0)
+    let c_white = ui.Color.srgb(255, 255, 255, 1.0)
+    let c_muted = ui.Color.srgb(138, 138, 138, 1.0)
+    let c_faint = ui.Color.srgb(104, 104, 104, 1.0)
+
+    let root_st = v.style(ui.Style {
+        bg: .Some(ui.Color.srgb(0, 0, 0, 0.0)),
+    })
+
+    let shell_st = v.style(ui.Style {
+        bg: .Some(c_glass),
+        border: .Some(ui.Color.srgb(255, 255, 255, 0.12)),
+        border_w: 1.0,
+        radius: 8.0,
+        corners: .Rounded,
+        vibrancy: false,
+        clip_children: true,
+    })
+
+    let input_row_st = v.style(ui.Style {
+        pad: ui.Insets.xy(16.0, 10.0),
+    })
+
+    let divider_st = v.style(ui.Style { bg: .Some(c_divider) })
+
+    let no_mod = ui.Mods { cmd: false, shift: false, opt: false, ctrl: false }
+    let ctrl_mod = ui.Mods { cmd: false, shift: false, opt: false, ctrl: true }
+
+    v.col("bl_root", ui.Box { w: .Fill, h: .Fill, justify: .Start, style: root_st }) { mut v =>
+        v.key(.Up, no_mod, .MoveUp)
+        v.key(.Down, no_mod, .MoveDown)
+        v.key(.Enter, no_mod, .LaunchSelected)
+        v.key(.Enter, ctrl_mod, .RevealSelected)
+        v.key(.Escape, no_mod, .ClearOrReset)
+        v.key(.Tab, no_mod, .CycleFilter)
+        v.key(.Char { ch: '1' }, ctrl_mod, .SetFilter(0))
+        v.key(.Char { ch: '2' }, ctrl_mod, .SetFilter(1))
+        v.key(.Char { ch: '3' }, ctrl_mod, .SetFilter(2))
+        v.key(.Char { ch: '4' }, ctrl_mod, .SetFilter(3))
+        v.key(.Char { ch: 'c' }, ctrl_mod, .CopySelected)
+        v.key(.Char { ch: 'r' }, ctrl_mod, .Reindex)
+
+        v.col("glass_shell", ui.Box { w: .Fill, style: shell_st }) { mut v =>
+            v.row("bar", ui.Box { w: .Fill, h: .Fixed(64.0), gap: 12.0, align: .Center, style: input_row_st }) { mut v =>
+                v.text("mag", "⌕", v.style(ui.Style {
+                    color: .Some(c_crimson),
+                    font: ui.Font.sized(22.0, ui.FACE_SEMIBOLD),
+                }))
+                v.row("q_wrap", ui.Box { w: .Fixed(415.0) }) { mut v =>
+                    let fld_st = v.style(ui.Style {
+                        bg: .Some(ui.Color.srgb(0, 0, 0, 0.0)),
+                        border_w: 0.0,
+                        font: ui.Font.sized(18.0, ui.FACE_REGULAR),
+                    })
+                    v.text_field("query", "Search anything...", s.query_field, ui.FieldSpec {
+                        w: .Fill,
+                        h: .Fixed(36.0),
+                        font: .Some(ui.Font.sized(18.0, ui.FACE_REGULAR)),
+                        style: fld_st,
+                        top_inset: 0.0,
+                        scroll_y: 0.0,
+                        swipe_dismiss: false,
+                        follow_caret: true,
+                        smooth_ime_step: false,
+                    }) { move ch => .QueryEdit(move ch) }
+                }
+                v.space()
+                if !s.status_msg.is_empty() {
+                    ui.kit.badge(mut v, "toast", s.status_msg, .Ok, .Dark)
+                } else if s.filter > 0 {
+                    ui.kit.badge(mut v, "fpill", filter_name(s.filter), .Danger, .Dark)
+                }
+            }
+
+            if !q_empty {
+                v.rect("sep", ui.Box { w: .Fill, h: .Fixed(1.0), style: divider_st })
+                v.col("results", ui.Box { w: .Fill, gap: 4.0, pad: ui.Insets.xy(10.0, 10.0) }) { mut v =>
+                    if s.results.is_empty() {
+                        v.row("none", ui.Box { w: .Fill, pad: ui.Insets.xy(10.0, 12.0), align: .Center }) { mut v =>
+                            v.text("nt", "No results", v.style(ui.Style {
+                                color: .Some(c_faint),
+                                font: ui.Font.sized(13.0, ui.FACE_REGULAR),
+                            }))
+                        }
+                    } else {
+                        let n = if s.results.len() < 5 { s.results.len() } else { 5 }
+                        for i in 0..n {
+                            let item = s.results[i]
+                            let is_sel = i == s.selected
+                            let row_st = v.style(ui.Style {
+                                bg: .Some(if is_sel { c_sel } else { ui.Color.srgb(0, 0, 0, 0.0) }),
+                                hover_bg: .Some(if is_sel { c_sel } else { c_hover }),
+                                border: .Some(if is_sel { c_sel_rim } else { ui.Color.srgb(0, 0, 0, 0.0) }),
+                                border_w: 1.0,
+                                radius: 10.0,
+                                corners: .Squircle,
+                                pad: ui.Insets.xy(10.0, 7.0),
+                            })
+                            v.row("r_${i}", ui.Box { w: .Fill, gap: 12.0, align: .Center, style: row_st }) { mut v =>
+                                v.on_click(.LaunchIndex(i))
+                                draw_icon_tile(mut v, "ic_${i}", item)
+                                v.col("rc_${i}", ui.Box { w: .Fixed(440.0), gap: 1.0 }) { mut v =>
+                                    v.text("t_${i}", short_str(item.title, 44), v.style(ui.Style {
+                                        color: .Some(if is_sel { c_white } else { ui.Color.srgb(232, 232, 238, 1.0) }),
+                                        font: ui.Font.sized(14.0, if is_sel { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }),
+                                    }))
+                                    v.text("sub_${i}", short_str(item.subtitle, 56), v.style(ui.Style {
+                                        color: .Some(c_muted),
+                                        font: ui.Font.sized(11.0, ui.FACE_REGULAR),
+                                    }))
+                                }
+                                v.space()
+                                if is_sel {
+                                    v.text("ret_${i}", "↵", v.style(ui.Style {
+                                        color: .Some(c_crimson),
+                                        font: ui.Font.sized(14.0, ui.FACE_BOLD),
+                                    }))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
