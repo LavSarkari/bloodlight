@@ -18,6 +18,6 @@ AppsAndFeaturesEntries:
 Installers:
   - Architecture: x64
     InstallerUrl: https://github.com/LavSarkari/bloodlight/releases/download/v1.1.0/Bloodlight-Setup.exe
-    InstallerSha256: C2D52EAEDA8535C21D57D910399952A06AEEF81C6715B1AF8468AA54914B3D7D
+    InstallerSha256: 6D7E3AACEA739059F1EDA948FDC96910C6A26E1787CDD013A63C9F1357D7A0EF
 ManifestType: installer
 ManifestVersion: 1.6.0
