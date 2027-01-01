@@ -84,6 +84,10 @@ fn launch_entry(e: bloodlight.index.Entry) -> (str, bool) needs { std.sys.Proces
         let _ = run_shell_silent("powershell -NoProfile -ExecutionPolicy Bypass -File \"${e.target}\"")
         return ("Ran script", true)
     }
+    if e.target.starts_with("explorer.exe ") {
+        let _ = run_shell_silent(e.target.clone())
+        return ("Opened", true)
+    }
     if e.target == "@bloodset" {
         let _ = run_shell_silent("start \"\" \"bloodlight.exe\" --settings")
         return ("Opened Settings", true)
