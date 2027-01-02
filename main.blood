@@ -522,4 +522,10 @@ test "search handles web prefixes, text case, port killer, and fuzzy apps" {
     assert r2.len() >= 1 && r2[0].title == "HELLO"
     let r3 = bloodlight.index.search(entries, "kill port 3000", 0, 5)
     assert r3.len() >= 1 && r3[0].target == "@killport:3000"
+    let r4 = bloodlight.index.search(entries, "blood-lang.org", 0, 5)
+    assert r4.len() >= 1 && r4[0].target == "https://blood-lang.org"
+    let r5 = bloodlight.index.search(entries, "g rust lang", 0, 5)
+    assert r5.len() >= 1 && r5[0].target == "https://www.google.com/search?q=rust+lang"
+    let r6 = bloodlight.index.search(entries, "rust lang", 0, 5)
+    assert r6.len() >= 1 && r6[0].target == "https://www.bing.com/search?q=rust+lang"
 }

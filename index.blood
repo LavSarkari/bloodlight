@@ -324,6 +324,57 @@ fn ascii_upper_str(s: str) -> str {
     out.to_str() catch { Malformed { .. } => s.clone() }
 }
 
+fn looks_like_url(q: str, q_lower: str) -> Option<Entry> {
+    if q.is_empty() || q.contains(" ") {
+        return .None
+    }
+    if q_lower.starts_with("http://") || q_lower.starts_with("https://") {
+        return .Some(Entry {
+            kind: .Web,
+            title: "Open ${q}",
+            title_lower: q_lower.clone(),
+            subtitle: "Website · Open in default browser",
+            target: q.clone(),
+            score: 1950,
+        })
+    }
+    if q_lower == "localhost" || q_lower.starts_with("localhost:") || q_lower.starts_with("localhost/") {
+        return .Some(Entry {
+            kind: .Web,
+            title: "Open ${q}",
+            title_lower: q_lower.clone(),
+            subtitle: "Website · Local server",
+            target: "http://${q}",
+            score: 1950,
+        })
+    }
+    if q_lower.starts_with(".") || q_lower.ends_with(".") || !q_lower.contains(".") {
+        return .None
+    }
+    let host_end = try { q_lower.find("/")? } catch { NotFound { .. } => q_lower.len() }
+    let host = q_lower[0..host_end]
+    let is_tld = host.ends_with(".com") || host.ends_with(".org") || host.ends_with(".net") ||
+        host.ends_with(".io") || host.ends_with(".dev") || host.ends_with(".ai") ||
+        host.ends_with(".app") || host.ends_with(".co") || host.ends_with(".in") ||
+        host.ends_with(".me") || host.ends_with(".xyz") || host.ends_with(".gg") ||
+        host.ends_with(".tv") || host.ends_with(".edu") || host.ends_with(".gov") ||
+        host.ends_with(".uk") || host.ends_with(".de") || host.ends_with(".fr") ||
+        host.ends_with(".jp") || host.ends_with(".info") || host.ends_with(".ly") ||
+        host.ends_with(".sh") || host.ends_with(".tech") || host.ends_with(".cloud") ||
+        host.ends_with(".page") || host.ends_with(".site") || q_lower.contains("/")
+    if !is_tld {
+        return .None
+    }
+    .Some(Entry {
+        kind: .Web,
+        title: "Open ${q}",
+        title_lower: q_lower.clone(),
+        subtitle: "Website · Open in default browser",
+        target: "https://${q}",
+        score: 1950,
+    })
+}
+
 fn web_prefix_match(q: str, q_lower: str) -> Option<Entry> {
     if q_lower.starts_with("yt ") && q.len() > 3 {
         let term = q[3..q.len()].trim()
@@ -414,7 +465,12 @@ pub fn search(index: [Entry], raw_query: str, filter: u64, limit: u64) -> Vec<En
         })
     }
 
-    // 2. Quick web search prefix (`yt `, `gh `, `w `, `r `, `so `, `g `)
+    // 2. Direct website / URL match (e.g. "github.com", "https://...", "localhost:3000")
+    if looks_like_url(q, q_lower) is .Some(ue) {
+        results.push(move ue)
+    }
+
+    // 2b. Quick web search prefix (`yt `, `gh `, `w `, `r `, `so `, `g `)
     if web_prefix_match(q, q_lower) is .Some(we) {
         results.push(move we)
     }
@@ -528,10 +584,10 @@ pub fn search(index: [Entry], raw_query: str, filter: u64, limit: u64) -> Vec<En
         let url_q = q.replace(" ", "+")
         results.push(Entry {
             kind: .Web,
-            title: "Search Google for \"${q}\"",
+            title: "Search Bing for \"${q}\"",
             title_lower: q_lower,
-            subtitle: "Open in default browser",
-            target: "https://www.google.com/search?q=${url_q}",
+            subtitle: "Default search (tip: g <query> for Google)",
+            target: "https://www.bing.com/search?q=${url_q}",
             score: 1,
         })
     }
